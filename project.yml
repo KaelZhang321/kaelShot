@@ -1,0 +1,127 @@
+# project.yml
+name: kaelShot
+options:
+  bundleIdPrefix: com.kaelzhang
+  deploymentTarget:
+    macOS: "15.0"
+  xcodeVersion: "26.0"
+  generateEmptyDirectories: true
+  groupSortPosition: top
+  defaultLocalization: en
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MACOSX_DEPLOYMENT_TARGET: "15.0"
+    CODE_SIGN_STYLE: Automatic
+    CODE_SIGN_IDENTITY: "-"
+    ENABLE_HARDENED_RUNTIME: YES
+    SWIFT_EMIT_LOC_STRINGS: YES
+    LOCALIZATION_PREFERS_STRING_CATALOGS: YES
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+
+packages:
+  SharedKit:
+    path: Packages/SharedKit
+  CaptureKit:
+    path: Packages/CaptureKit
+  RecordingKit:
+    path: Packages/RecordingKit
+  CameraKit:
+    path: Packages/CameraKit
+  AnnotationKit:
+    path: Packages/AnnotationKit
+  OCRKit:
+    path: Packages/OCRKit
+  TranslationKit:
+    path: Packages/TranslationKit
+  ExportKit:
+    path: Packages/ExportKit
+  EffectsKit:
+    path: Packages/EffectsKit
+  EditorKit:
+    path: Packages/EditorKit
+  HistoryKit:
+    path: Packages/HistoryKit
+  ShareKit:
+    path: Packages/ShareKit
+  KeyboardShortcuts:
+    url: https://github.com/sindresorhus/KeyboardShortcuts
+    exactVersion: "3.1.0"
+  Defaults:
+    url: https://github.com/sindresorhus/Defaults
+    exactVersion: "9.0.6"
+  LaunchAtLogin:
+    url: https://github.com/sindresorhus/LaunchAtLogin-Modern
+    exactVersion: "1.1.0"
+
+targets:
+  kaelShot:
+    type: application
+    platform: macOS
+    sources:
+      - path: App/Sources
+      - path: App/Resources
+        excludes:
+          - "Info.plist"
+      - path: THIRD_PARTY_NOTICES.md
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.kaelzhang.kaelshot
+        INFOPLIST_FILE: App/Resources/Info.plist
+        CODE_SIGN_ENTITLEMENTS: App/Entitlements/kaelShot.entitlements
+        LD_RUNPATH_SEARCH_PATHS: "@executable_path/../Frameworks"
+        PRODUCT_NAME: kaelShot
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    dependencies:
+      - package: SharedKit
+      - package: CaptureKit
+      - package: RecordingKit
+      - package: CameraKit
+      - package: AnnotationKit
+      - package: OCRKit
+      - package: TranslationKit
+      - package: ExportKit
+      - package: EffectsKit
+      - package: EditorKit
+      - package: HistoryKit
+      - package: ShareKit
+      - package: KeyboardShortcuts
+      - package: Defaults
+      - package: LaunchAtLogin
+    entitlements:
+      path: App/Entitlements/kaelShot.entitlements
+      properties:
+        com.apple.security.device.camera: true
+        com.apple.security.device.audio-input: true
+        com.apple.security.network.client: true
+
+  kaelShotTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: App/Tests
+    dependencies:
+      - target: kaelShot
+      - package: SharedKit
+      - package: AnnotationKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.kaelzhang.kaelshot.tests
+        GENERATE_INFOPLIST_FILE: YES
+        BUNDLE_LOADER: "$(TEST_HOST)"
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/kaelShot.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/kaelShot"
+
+schemes:
+  kaelShot:
+    build:
+      targets:
+        kaelShot: all
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - kaelShotTests
