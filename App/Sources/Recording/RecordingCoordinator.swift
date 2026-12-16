@@ -8,6 +8,7 @@ import AppKit
 // caching old artefacts; CI's clean build is authoritative.
 @preconcurrency import AVFoundation
 import Observation
+import os.log
 import HistoryKit
 import RecordingKit
 import CameraKit
@@ -37,6 +38,7 @@ enum KeyPressOverlayPermissionDecision: Equatable {
 @MainActor
 @Observable
 final class RecordingCoordinator {
+    nonisolated private static let logger = Logger(subsystem: "com.kaelzhang.kaelshot", category: "Recording")
     private let settings: AppSettings
     let recorder = ScreenRecorder()
     let cameraManager = CameraManager()
@@ -160,7 +162,7 @@ final class RecordingCoordinator {
             } catch {
                 guard !Task.isCancelled else { return }
                 fallBackFromWindowSelection(to: fallbackMode)
-                print("Window enumeration failed: \(error)")
+                Self.logger.error("Window enumeration failed: \(error.localizedDescription, privacy: .public)")
             }
         }
     }
@@ -488,10 +490,12 @@ final class RecordingCoordinator {
     private func installEscapeMonitors() {
         removeEscapeMonitors()
 
-        escGlobalMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            if event.keyCode == 53 { // ESC
-                Task { @MainActor in
-                    self?.cancelPendingRecordingFlow()
+        if AXIsProcessTrusted() {
+            escGlobalMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                if event.keyCode == 53 { // ESC
+                    Task { @MainActor in
+                        self?.cancelPendingRecordingFlow()
+                    }
                 }
             }
         }
@@ -505,7 +509,9 @@ final class RecordingCoordinator {
             return event
         }
 
-        installEscapeEventTap()
+        if AXIsProcessTrusted() {
+            installEscapeEventTap()
+        }
     }
 
     private func removeEscapeMonitors() {
@@ -696,7 +702,7 @@ final class RecordingCoordinator {
                     self.startCursorTelemetry()
                     self.showRecordingControls()
                 } catch {
-                    print("Recording failed to start: \(error)")
+                    Self.logger.error("Recording failed to start: \(error.localizedDescription, privacy: .public)")
                     self.desktopIconsCover?.setHiddenForRecording(false)
                     self.borderWindow?.hide()
                     self.borderWindow = nil
@@ -771,7 +777,7 @@ final class RecordingCoordinator {
                 }
                 afterStop?()
             } catch {
-                print("Failed to stop/save recording: \(error)")
+                Self.logger.error("Failed to stop/save recording: \(error.localizedDescription, privacy: .public)")
                 hideRecordingUI()
             }
         }
@@ -871,7 +877,7 @@ final class RecordingCoordinator {
                     restoredCameraPiPState: restoredCameraPiPState
                 )
             } catch {
-                print("Failed to restart recording: \(error)")
+                Self.logger.error("Failed to restart recording: \(error.localizedDescription, privacy: .public)")
                 hideRecordingUI()
             }
         }
@@ -894,7 +900,7 @@ final class RecordingCoordinator {
                 try? FileManager.default.removeItem(at: result.fileURL)
                 hideRecordingUI()
             } catch {
-                print("Failed to delete recording: \(error)")
+                Self.logger.error("Failed to delete recording: \(error.localizedDescription, privacy: .public)")
                 hideRecordingUI()
             }
         }
@@ -962,7 +968,7 @@ final class RecordingCoordinator {
             saveRecordingToHistory(url: savedURL, format: .video, entryID: UUID())
             CaptureCoordinator.postNotification(
                 title: String(localized: "Recording recovered"),
-                body: String(localized: "kaelShot quit unexpectedly during a recording. What was captured has been saved to \(savedURL.deletingLastPathComponent().path).")
+                body: String(localized: "Kael Shot quit unexpectedly during a recording. What was captured has been saved to \(savedURL.deletingLastPathComponent().path).")
             )
         }
     }
@@ -1341,7 +1347,7 @@ final class RecordingCoordinator {
         let alert = NSAlert()
         alert.alertStyle = .informational
         alert.messageText = String(localized: "Input Monitoring Needed")
-        alert.informativeText = String(localized: "To show key presses while recording, enable kaelShot in System Settings > Privacy & Security > Input Monitoring, then start recording again.")
+        alert.informativeText = String(localized: "To show key presses while recording, enable Kael Shot in System Settings > Privacy & Security > Input Monitoring, then start recording again.")
         alert.addButton(withTitle: String(localized: "Open Input Monitoring Settings"))
         alert.addButton(withTitle: String(localized: "Continue Without Overlay"))
         alert.window.level = .screenSaver + 2
@@ -1443,7 +1449,7 @@ final class RecordingCoordinator {
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = String(localized: "Camera Access Needed")
-        alert.informativeText = String(localized: "Camera access is turned off. Enable kaelShot in System Settings > Privacy & Security > Camera, then try again.")
+        alert.informativeText = String(localized: "Camera access is turned off. Enable Kael Shot in System Settings > Privacy & Security > Camera, then try again.")
         alert.addButton(withTitle: String(localized: "Open Camera Settings"))
         alert.addButton(withTitle: String(localized: "Cancel"))
         alert.window.level = .screenSaver + 2

@@ -81,21 +81,29 @@ final class CaptureOverlayView: NSView {
     private static let snapDragThreshold: CGFloat = 3
 
     private var cursorHidden = false
+    private var cachedDisplayID: CGDirectDisplayID?
+    private var cachedDisplayBounds: CGRect = .zero
+
+    private func currentDisplayBounds(for screen: NSScreen) -> CGRect {
+        let displayID = screen.displayID
+        if cachedDisplayID != displayID {
+            cachedDisplayID = displayID
+            cachedDisplayBounds = CGDisplayBounds(displayID)
+        }
+        return cachedDisplayBounds
+    }
 
     /// Pre-captured frozen screenshot. When set, drawn as the background
     /// instead of being transparent, preserving dropdown menus/popups.
     var frozenBackground: CGImage?
 
-    // Overlay appearance
-    private let overlayColor = NSColor.black.withAlphaComponent(0.3)
+    // Overlay appearance — pure translucent black mask (no blue/indigo tint)
+    private let overlayColor = NSColor.black.withAlphaComponent(0.45)
     private let selectionBorderColor = NSColor.white
-    // Use a neutral gray glass tint instead of pure white so the selected
-    // region still reads against bright backgrounds while remaining soft on
-    // dark ones.
-    private let selectionFillColor = NSColor(white: 0.78, alpha: 0.20)
-    private let selectionInnerStrokeColor = NSColor.white.withAlphaComponent(0.30)
-    private let windowHighlightColor = NSColor.systemBlue.withAlphaComponent(0.3)
-    private let windowBorderColor = NSColor.systemBlue
+    private let selectionFillColor = NSColor.black.withAlphaComponent(0.14)
+    private let selectionInnerStrokeColor = NSColor.white.withAlphaComponent(0.32)
+    private let windowHighlightColor = NSColor.black.withAlphaComponent(0.14)
+    private let windowBorderColor = NSColor.white.withAlphaComponent(0.85)
     private let dimensionFont = NSFont.safeMonospacedSystemFont(ofSize: 12, weight: .medium)
     private let dimensionBgColor = NSColor.black.withAlphaComponent(0.7)
     private let dimensionTextColor = NSColor.white
@@ -437,7 +445,7 @@ final class CaptureOverlayView: NSView {
 
     private func drawDimmedBackdrop(clearing clearRect: CGRect?, in context: CGContext) {
         context.saveGState()
-        context.setFillColor(NSColor.black.withAlphaComponent(0.38).cgColor)
+        context.setFillColor(overlayColor.cgColor)
         context.fill(bounds)
         if let clearRect {
             context.setBlendMode(.clear)
@@ -684,7 +692,7 @@ final class CaptureOverlayView: NSView {
     /// bottom-left coordinates for the overlay's display.
     private func screenRectToViewRect(_ screenRect: CGRect) -> CGRect {
         guard let screen = window?.screen else { return screenRect }
-        let displayBounds = CGDisplayBounds(screen.displayID)
+        let displayBounds = currentDisplayBounds(for: screen)
         let localTopLeftY = screenRect.origin.y - displayBounds.origin.y
         let viewY = displayBounds.height - localTopLeftY - screenRect.height
         return CGRect(
@@ -720,7 +728,21 @@ final class CaptureOverlayView: NSView {
     }
 
     private func drawDimensionLabel(for rect: CGRect, in context: CGContext) {
-        let text = "\(Int(rect.width)) x \(Int(rect.height))"
+        let w = max(1, Int(rect.width.rounded()))
+        let h = max(1, Int(rect.height.rounded()))
+        let ratioSuffix: String = {
+            guard w >= 8, h >= 8 else { return "" }
+            let ratio = Double(w) / Double(h)
+            let common: [(Double, String)] = [
+                (1.0, "1:1"), (16.0 / 9.0, "16:9"), (16.0 / 10.0, "16:10"),
+                (4.0 / 3.0, "4:3"), (3.0 / 2.0, "3:2"), (9.0 / 16.0, "9:16"),
+            ]
+            for (target, label) in common where abs(ratio - target) <= 0.025 {
+                return " · \(label)"
+            }
+            return String(format: " · %.2f:1", ratio)
+        }()
+        let text = "\(w) × \(h)\(ratioSuffix)"
         let attributes: [NSAttributedString.Key: Any] = [
             .font: dimensionFont,
             .foregroundColor: dimensionTextColor
@@ -901,7 +923,7 @@ final class CaptureOverlayView: NSView {
     /// top-left coordinates.
     private func viewPointToScreenPoint(_ viewPoint: NSPoint) -> CGPoint {
         guard let screen = window?.screen else { return viewPoint }
-        let displayBounds = CGDisplayBounds(screen.displayID)
+        let displayBounds = currentDisplayBounds(for: screen)
         let screenX = viewPoint.x + displayBounds.origin.x
         let screenY = displayBounds.origin.y + displayBounds.height - viewPoint.y
         return CGPoint(x: screenX, y: screenY)

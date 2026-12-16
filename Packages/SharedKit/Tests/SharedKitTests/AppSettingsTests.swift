@@ -989,4 +989,96 @@ struct AppSettingsTests {
         let settings = AppSettings(defaults: defaults)
         #expect(settings.squareCenterLockShortcut == .default)
     }
+
+    @Test("OCR instant copy and symbol normalization preferences default and persist")
+    func ocrPreferencesDefaultAndPersist() {
+        let suite = "test.ocrPreferences.persist"
+        let defaults = UserDefaults(suiteName: suite)!
+        defaults.removePersistentDomain(forName: suite)
+
+        let first = AppSettings(defaults: defaults)
+        #expect(first.ocrInstantCopyToClipboard == true)
+        #expect(first.ocrConvertChineseSymbols == false)
+
+        first.ocrInstantCopyToClipboard = false
+        first.ocrConvertChineseSymbols = true
+
+        let second = AppSettings(defaults: defaults)
+        #expect(second.ocrInstantCopyToClipboard == false)
+        #expect(second.ocrConvertChineseSymbols == true)
+    }
+
+    @Test("Pinned screenshot appearance preferences default, clamp, and persist")
+    func pinAppearancePreferencesDefaultClampAndPersist() {
+        let suite = "test.pinAppearance.persist"
+        let defaults = UserDefaults(suiteName: suite)!
+        defaults.removePersistentDomain(forName: suite)
+
+        let first = AppSettings(defaults: defaults)
+        #expect(first.pinCornerRadius == 8)
+        #expect(first.pinDefaultOpacity == 1.0)
+
+        first.pinCornerRadius = 999
+        first.pinDefaultOpacity = 0.05
+        #expect(first.pinCornerRadius == AppSettings.pinCornerRadiusRange.upperBound)
+        #expect(first.pinDefaultOpacity == AppSettings.pinDefaultOpacityRange.lowerBound)
+
+        first.pinCornerRadius = 14
+        first.pinDefaultOpacity = 0.85
+
+        let second = AppSettings(defaults: defaults)
+        #expect(second.pinCornerRadius == 14)
+        #expect(second.pinDefaultOpacity == 0.85)
+    }
+
+    @Test("Show Dock Icon defaults to false and persists")
+    func showDockIconDefaultsAndPersists() {
+        let suite = "test.showDockIcon.persist"
+        let defaults = UserDefaults(suiteName: suite)!
+        defaults.removePersistentDomain(forName: suite)
+
+        let first = AppSettings(defaults: defaults)
+        #expect(first.showDockIcon == false)
+
+        first.showDockIcon = true
+
+        let second = AppSettings(defaults: defaults)
+        #expect(second.showDockIcon == true)
+    }
+
+    @Test("Screenshot auto-copy to clipboard defaults to true and persists")
+    func screenshotAutoCopyDefaultsToTrue() {
+        let suite = "test.screenshotAutoCopy.default"
+        let defaults = UserDefaults(suiteName: suite)!
+        defaults.removePersistentDomain(forName: suite)
+
+        let first = AppSettings(defaults: defaults)
+        #expect(first.screenshotAutoCopy == true)
+
+        first.screenshotAutoCopy = false
+
+        let second = AppSettings(defaults: defaults)
+        #expect(second.screenshotAutoCopy == false)
+    }
+
+    @Test("App language defaults to system, persists, and syncs AppleLanguages")
+    func appLanguageDefaultsPersistsAndSyncsAppleLanguages() {
+        let suite = "test.appLanguage.sync"
+        let defaults = UserDefaults(suiteName: suite)!
+        defaults.removePersistentDomain(forName: suite)
+
+        let first = AppSettings(defaults: defaults)
+        #expect(first.appLanguage == .system)
+        #expect(defaults.persistentDomain(forName: suite)?["AppleLanguages"] == nil)
+
+        first.appLanguage = .zhHans
+        #expect(defaults.persistentDomain(forName: suite)?["AppleLanguages"] as? [String] == ["zh-Hans"])
+
+        let second = AppSettings(defaults: defaults)
+        #expect(second.appLanguage == .zhHans)
+        #expect(second.appLanguage.locale == Locale(identifier: "zh-Hans"))
+
+        second.appLanguage = .system
+        #expect(defaults.persistentDomain(forName: suite)?["AppleLanguages"] == nil)
+    }
 }

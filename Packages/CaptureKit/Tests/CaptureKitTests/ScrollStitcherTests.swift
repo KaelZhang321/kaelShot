@@ -1,4 +1,5 @@
 import CoreGraphics
+import Foundation
 import Testing
 @testable import CaptureKit
 
@@ -42,6 +43,138 @@ struct ScrollStitcherTests {
             .purple,
             .white,
         ])
+    }
+
+    @Test("Downscaled preview image fits within requested bounds while preserving aspect ratio")
+    func downscaledPreviewRespectsBounds() throws {
+        let stitcher = ScrollStitcher()
+        let first = makeFrame(rowsTopToBottom: Array(repeating: .blue, count: 60))
+        let second = makeFrame(rowsTopToBottom: Array(repeating: .green, count: 60))
+        stitcher.setInitialFrame(first)
+        _ = stitcher.stitch(newFrame: second, detectedOffset: 40)
+
+        let full = try #require(stitcher.mergedImage)
+        #expect(full.width == 32)
+        #expect(full.height == 100)
+
+        let preview = try #require(stitcher.makePreviewImage(maxWidth: 16, maxHeight: 50))
+        #expect(preview.width == 16)
+        #expect(preview.height == 50)
+    }
+
+    @Test("Uniform blank/white frames are detected while textured frames are kept")
+    func uniformColorFrameDetection() {
+        let blankWhite = makeFrame(rowsTopToBottom: Array(repeating: .white, count: 16))
+        let blankRed = makeFrame(rowsTopToBottom: Array(repeating: .red, count: 16))
+        let textured = makeFrame(rowsTopToBottom: [.red, .orange, .yellow, .green, .cyan, .blue, .purple, .white])
+
+        #expect(ScrollCaptureController.isUniformColor(blankWhite))
+        #expect(ScrollCaptureController.isUniformColor(blankRed))
+        #expect(!ScrollCaptureController.isUniformColor(textured))
+    }
+
+    @Test("Blank or all-black freeze frames are rejected so screen never turns black")
+    func blackAndBlankFreezeFramesAreRejected() throws {
+        let blackCtx = try #require(CGContext(
+            data: nil, width: 32, height: 32, bitsPerComponent: 8, bytesPerRow: 32 * 4,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        blackCtx.setFillColor(CGColor(red: 0, green: 0, blue: 0, alpha: 1))
+        blackCtx.fill(CGRect(x: 0, y: 0, width: 32, height: 32))
+        let solidBlack = try #require(blackCtx.makeImage())
+
+        let clearCtx = try #require(CGContext(
+            data: nil, width: 32, height: 32, bitsPerComponent: 8, bytesPerRow: 32 * 4,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        let transparent = try #require(clearCtx.makeImage())
+
+        let darkCharcoalCtx = try #require(CGContext(
+            data: nil, width: 32, height: 32, bitsPerComponent: 8, bytesPerRow: 32 * 4,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        darkCharcoalCtx.setFillColor(CGColor(red: 45.0 / 255.0, green: 45.0 / 255.0, blue: 49.0 / 255.0, alpha: 1))
+        darkCharcoalCtx.fill(CGRect(x: 0, y: 0, width: 32, height: 32))
+        let solidDarkCharcoal = try #require(darkCharcoalCtx.makeImage())
+
+        let visibleFrame = makeFrame(rowsTopToBottom: [.red, .orange, .yellow, .green, .cyan, .blue, .purple, .white])
+
+        #expect(ScreenCaptureManager.isVisuallyBlankOrBlack(solidBlack))
+        #expect(ScreenCaptureManager.isVisuallyBlankOrBlack(transparent))
+        #expect(ScreenCaptureManager.isVisuallyBlankOrBlack(solidDarkCharcoal))
+        #expect(!ScreenCaptureManager.isVisuallyBlankOrBlack(visibleFrame))
+    }
+
+    @Test("Auto-scroll emits wheel events, stitches scrolling frames, and stops at bottom")
+    func autoScrollStopsAutomaticallyAtBottom() async throws {
+        // Build a synthetic sequence: frame0 -> scrolled +40 -> scrolled +80 -> stagnant bottom repeats
+        let pageRows: [RowColor] =
+            Array(repeating: .red, count: 20)
+            + Array(repeating: .orange, count: 20)
+            + Array(repeating: .yellow, count: 20)
+            + Array(repeating: .green, count: 20)
+            + Array(repeating: .cyan, count: 20)
+            + Array(repeating: .blue, count: 20)
+            + Array(repeating: .purple, count: 20)
+            + Array(repeating: .white, count: 20)
+
+        let frame0 = makeFrame(rowsTopToBottom: Array(pageRows[0..<100]))
+        let frame1 = makeFrame(rowsTopToBottom: Array(pageRows[30..<130]))
+        let frame2 = makeFrame(rowsTopToBottom: Array(pageRows[60..<160]))
+
+        let sequence = [frame0, frame1, frame2, frame2, frame2, frame2]
+        let state = AutoScrollTestBox(frames: sequence)
+
+        let config = ScrollCaptureConfig(
+            captureRect: CGRect(x: 0, y: 0, width: 32, height: 100),
+            displayID: CGMainDisplayID(),
+            mode: .auto,
+            screenScrollPoint: CGPoint(x: 16, y: 50),
+            autoScrollStepPixels: 120,
+            autoScrollIdleFrameLimit: 2
+        )
+
+        struct FixedStepEstimator: ScrollVerticalOffsetEstimating {
+            func estimate(from earlier: CGImage, to later: CGImage) -> ScrollOffsetEstimate? {
+                ScrollOffsetEstimate(verticalOffset: 30, confidence: 1, source: .pixelOverlap)
+            }
+        }
+
+        let controller = ScrollCaptureController(
+            config: config,
+            offsetEstimator: FixedStepEstimator(),
+            frameProvider: { state.nextFrame() },
+            autoScrollEmitter: { _, delta in state.recordScroll(delta) },
+            autoScrollDelay: .milliseconds(5)
+        )
+
+        let stitched = try #require(await controller.runCaptureLoop { _ in })
+        #expect(stitched.height == 160)
+        #expect(state.scrollEventsCount >= 4)
+    }
+
+    @Test("Cancelling scroll capture aborts immediately and returns nil")
+    func cancelAbortsWithoutReturningImage() async {
+        let frame = makeFrame(rowsTopToBottom: Array(repeating: .red, count: 40) + Array(repeating: .blue, count: 40))
+        let config = ScrollCaptureConfig(
+            captureRect: CGRect(x: 0, y: 0, width: 32, height: 80),
+            displayID: CGMainDisplayID(),
+            mode: .manual
+        )
+        let controller = ScrollCaptureController(
+            config: config,
+            offsetEstimator: ScrollSnapOffsetEstimator(),
+            frameProvider: { frame },
+            autoScrollEmitter: { _, _ in },
+            autoScrollDelay: .milliseconds(5)
+        )
+        let result = await controller.runCaptureLoop { _ in
+            controller.cancel()
+        }
+        #expect(result == nil)
     }
 
     private enum RowColor: Equatable {
@@ -140,5 +273,39 @@ struct ScrollStitcherTests {
         return abs(pixel.r - components.0)
             + abs(pixel.g - components.1)
             + abs(pixel.b - components.2)
+    }
+}
+
+private final class AutoScrollTestBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private let frames: [CGImage]
+    private var index = 0
+    private var scrollEvents = 0
+
+    init(frames: [CGImage]) {
+        self.frames = frames
+    }
+
+    func nextFrame() -> CGImage? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !frames.isEmpty else { return nil }
+        let frame = frames[min(index, frames.count - 1)]
+        index += 1
+        return frame
+    }
+
+    func recordScroll(_ delta: Int32) {
+        lock.lock()
+        if delta > 0 {
+            scrollEvents += 1
+        }
+        lock.unlock()
+    }
+
+    var scrollEventsCount: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return scrollEvents
     }
 }

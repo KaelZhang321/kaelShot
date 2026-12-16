@@ -187,3 +187,98 @@ func collectionsLifecycleAndRetentionProtection() throws {
     #expect(try store.count(filter: .collections) == 0)
     #expect(try store.fetchAll(filter: .screenshots).map(\.id) == [screenshot.id])
 }
+
+@Test("tags, onlyWithOCR filter, missing OCR backfill, cloud revoke, and unfavorited purge")
+func tagsOCRBackfillCloudRevokeAndPurge() throws {
+    let tmpDir = FileManager.default.temporaryDirectory
+        .appendingPathComponent(UUID().uuidString, isDirectory: true)
+    try FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: tmpDir) }
+
+    let store = try HistoryStore(directory: tmpDir)
+    let oldDate = Calendar.current.date(byAdding: .day, value: -45, to: Date())!
+
+    let favOld = HistoryEntry(
+        createdAt: oldDate,
+        captureMode: .area,
+        imageWidth: 800,
+        imageHeight: 600,
+        thumbnailFileName: "t.jpg",
+        fullImageFileName: "f.png",
+        fileSize: 1000,
+        cloudURL: "https://cdn.example.com/fav.png",
+        ocrText: "Swift compiler error",
+        isFavorite: true
+    )
+    let plainOld = HistoryEntry(
+        createdAt: oldDate,
+        captureMode: .area,
+        imageWidth: 800,
+        imageHeight: 600,
+        thumbnailFileName: "t.jpg",
+        fullImageFileName: "f.png",
+        fileSize: 2000,
+        isFavorite: false
+    )
+    try store.insert(favOld)
+    try store.insert(plainOld)
+
+    // Tags round-trip + FTS search + tag filter
+    #expect(try store.setTags(["#Bug", "UI", "bug"], id: favOld.id) == true)
+    #expect(try store.fetchAllTags() == ["Bug", "UI"])
+    #expect(try store.fetchAll(tag: "bug").map(\.id) == [favOld.id])
+    #expect(try store.fetchAll(query: "UI").map(\.id) == [favOld.id])
+
+    // onlyWithOCR & fetchEntriesMissingOCR
+    #expect(try store.fetchAll(onlyWithOCR: true).map(\.id) == [favOld.id])
+    #expect(try store.fetchEntriesMissingOCR().map(\.id) == [plainOld.id])
+
+    // clearCloudURL keeps local entry while clearing cloud link
+    #expect(try store.clearCloudURL(id: favOld.id) == true)
+    let afterRevoke = try store.fetchAll().first { $0.id == favOld.id }
+    #expect(afterRevoke != nil)
+    #expect(afterRevoke?.cloudURL == nil)
+
+    // purgeUnfavoritedOlderThan deletes plainOld while protecting favOld
+    let purged = try store.purgeUnfavoritedOlderThan(days: 30)
+    #expect(purged.map(\.id) == [plainOld.id])
+    #expect(try store.fetchAll().map(\.id) == [favOld.id])
+}
+
+@Test("sourceURL search, onlyAnnotated filter, and compacting old originals to thumbnails")
+func sourceURLAnnotatedAndThumbnailCompaction() throws {
+    let tmpDir = FileManager.default.temporaryDirectory
+        .appendingPathComponent(UUID().uuidString, isDirectory: true)
+    try FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: tmpDir) }
+
+    let store = try HistoryStore(directory: tmpDir)
+    let oldDate = Calendar.current.date(byAdding: .day, value: -40, to: Date())!
+
+    let annotatedEntry = HistoryEntry(
+        createdAt: oldDate,
+        captureMode: .area,
+        imageWidth: 1200,
+        imageHeight: 800,
+        thumbnailFileName: "thumbnail.jpg",
+        fullImageFileName: "capture.png",
+        annotationFileName: "annotations.json",
+        fileSize: 500_000,
+        sourceURL: "https://docs.swift.org/swift-book/"
+    )
+    try store.insert(annotatedEntry)
+
+    // FTS5 / LIKE search finds entry by sourceURL
+    #expect(try store.fetchAll(query: "docs.swift.org").map(\.id) == [annotatedEntry.id])
+    // onlyAnnotated filter returns only annotated entries
+    #expect(try store.fetchAll(onlyAnnotated: true).map(\.id) == [annotatedEntry.id])
+
+    // Compact old original to thumbnail
+    let compactable = try store.fetchCompactableOriginalEntries(olderThanDays: 30)
+    #expect(compactable.map(\.id) == [annotatedEntry.id])
+    #expect(try store.markCompactedToThumbnail(id: annotatedEntry.id, thumbnailFileName: "thumbnail.jpg", fileSize: 18_000) == true)
+    #expect(try store.fetchCompactableOriginalEntries(olderThanDays: 30).isEmpty)
+    let reloaded = try store.fetchAll().first { $0.id == annotatedEntry.id }
+    #expect(reloaded?.fullImageFileName == "thumbnail.jpg")
+    #expect(reloaded?.fileSize == 18_000)
+}

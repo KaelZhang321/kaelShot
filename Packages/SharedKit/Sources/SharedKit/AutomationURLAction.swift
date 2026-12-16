@@ -4,6 +4,7 @@ public enum AutomationURLAction: Equatable, Sendable {
     case captureArea
     case captureFullscreen
     case captureWindow
+    case captureWindowUnderCursor
     case captureAllInOne
     case captureScrolling
     case captureSelfTimer
@@ -44,6 +45,7 @@ public enum AutomationURLAction: Equatable, Sendable {
         case "/area": self = .captureArea
         case "/fullscreen": self = .captureFullscreen
         case "/window": self = .captureWindow
+        case "/window-under-cursor": self = .captureWindowUnderCursor
         case "/all-in-one": self = .captureAllInOne
         case "/scrolling": self = .captureScrolling
         case "/self-timer": self = .captureSelfTimer

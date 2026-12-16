@@ -9,6 +9,8 @@ extension KeyboardShortcuts.Name {
     static let captureArea = Self("captureArea", initial: .init(.one, modifiers: [.option, .shift]))
     static let captureFullscreen = Self("captureFullscreen", initial: .init(.two, modifiers: [.option, .shift]))
     static let captureWindow = Self("captureWindow", initial: .init(.three, modifiers: [.option, .shift]))
+    /// Opt-in global shortcut to immediately capture the window beneath the mouse cursor.
+    static let captureWindowUnderCursor = Self("captureWindowUnderCursor")
     static let captureText = Self("captureText", initial: .init(.four, modifiers: [.option, .shift]))
     /// Keep the existing storage key so current users retain their recording shortcut.
     static let recordScreen = Self("recordScreen", initial: .init(.five, modifiers: [.option, .shift]))
@@ -38,7 +40,7 @@ extension KeyboardShortcuts.Name {
     static let pickScreenColor = Self("pickScreenColor")
 
     static let allKaelShot: [Self] = [
-        .captureAllInOne, .captureArea, .captureFullscreen, .captureWindow, .captureText, .recordScreen,
+        .captureAllInOne, .captureArea, .captureFullscreen, .captureWindow, .captureWindowUnderCursor, .captureText, .recordScreen,
         .recordFullscreen, .captureScrolling, .captureAreaToClipboard, .captureAreaAndShare,
         .captureAreaAndAnnotate, .captureAreaAndPin, .pinFromClipboard, .editClipboardImage, .screenshotHistory,
         .captureAndTranslate, .translateSelectedText, .translateTypedText, .selfTimerCapture, .captureLastArea,
@@ -62,19 +64,51 @@ struct ShortcutSettingsView: View {
         ContextualShortcut(id: "all-in-one-copy", scope: "All-in-One", action: "Copy selected area", shortcuts: ["⌘C", "⏎", "⌘⇧C"]),
         ContextualShortcut(id: "all-in-one-save", scope: "All-in-One", action: "Save selected area", shortcuts: ["⌘S"]),
         ContextualShortcut(id: "all-in-one-pin", scope: "All-in-One", action: "Pin selected area", shortcuts: ["⌘P"]),
+        ContextualShortcut(id: "all-in-one-nudge", scope: "All-in-One", action: "Nudge selection (1px / 10px)", shortcuts: ["↑↓←→", "⇧+↑↓←→"]),
         ContextualShortcut(id: "all-in-one-cancel", scope: "All-in-One", action: "Cancel", shortcuts: ["Esc"]),
         ContextualShortcut(id: "window-multi-select", scope: "Window Capture", action: "Select multiple windows", shortcuts: ["⇧ + click"]),
         ContextualShortcut(id: "window-multi-confirm", scope: "Window Capture", action: "Capture selected windows", shortcuts: ["Release ⇧"]),
-        ContextualShortcut(id: "quick-access-copy", scope: "Quick Access", action: "Copy", shortcuts: ["⌘C"]),
-        ContextualShortcut(id: "quick-access-save", scope: "Quick Access", action: "Save", shortcuts: ["⌘S"]),
-        ContextualShortcut(id: "quick-access-annotate", scope: "Quick Access", action: "Annotate", shortcuts: ["⌘E"]),
-        ContextualShortcut(id: "quick-access-pin", scope: "Quick Access", action: "Pin", shortcuts: ["⌘P"])
+        ContextualShortcut(id: "quick-access-copy", scope: "Quick Access", action: "Copy", shortcuts: ["C", "⌘C"]),
+        ContextualShortcut(id: "quick-access-save", scope: "Quick Access", action: "Save", shortcuts: ["S", "⌘S"]),
+        ContextualShortcut(id: "quick-access-annotate", scope: "Quick Access", action: "Annotate", shortcuts: ["E", "⌘E"]),
+        ContextualShortcut(id: "quick-access-ocr", scope: "Quick Access", action: "Extract Text (OCR)", shortcuts: ["T"]),
+        ContextualShortcut(id: "quick-access-translate", scope: "Quick Access", action: "Translate", shortcuts: ["R"]),
+        ContextualShortcut(id: "quick-access-redact", scope: "Quick Access", action: "Smart Privacy Redact", shortcuts: ["B"]),
+        ContextualShortcut(id: "quick-access-ai", scope: "Quick Access", action: "AI Assistant", shortcuts: ["A"]),
+        ContextualShortcut(id: "quick-access-pin", scope: "Quick Access", action: "Pin", shortcuts: ["P", "⌘P"]),
+        ContextualShortcut(id: "quick-access-close", scope: "Quick Access", action: "Dismiss", shortcuts: ["D", "Esc"])
     ]
+
+    @State private var conflictRevision = 0
+
+    private var conflictingShortcutNames: Set<String> {
+        _ = conflictRevision
+        var byCombo: [String: [String]] = [:]
+        for name in KeyboardShortcuts.Name.allKaelShot {
+            guard let sc = KeyboardShortcuts.getShortcut(for: name) else { continue }
+            let key = "\(sc.carbonKeyCode):\(sc.carbonModifiers)"
+            byCombo[key, default: []].append(name.rawValue)
+        }
+        return Set(byCombo.values.filter { $0.count > 1 }.flatMap { $0 })
+    }
+
+    private var systemConflictingShortcuts: [String: String] {
+        _ = conflictRevision
+        var result: [String: String] = [:]
+        for name in KeyboardShortcuts.Name.allKaelShot {
+            guard let sc = KeyboardShortcuts.getShortcut(for: name),
+                  let label = SystemShortcutConflictChecker.conflictName(for: sc) else {
+                continue
+            }
+            result[name.rawValue] = label
+        }
+        return result
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
             Text("Shortcuts")
-                .font(.system(size: 20, weight: .bold))
+                .font(.system(size: 22, weight: .bold))
 
             // Info banner
             HStack(spacing: 8) {
@@ -93,6 +127,30 @@ struct ShortcutSettingsView: View {
                     .stroke(Color.blue.opacity(0.2), lineWidth: 0.5)
             )
 
+            if !conflictingShortcutNames.isEmpty || !systemConflictingShortcuts.isEmpty {
+                HStack(spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(DesignTokens.warning)
+                    Text(
+                        !conflictingShortcutNames.isEmpty && !systemConflictingShortcuts.isEmpty
+                            ? "Some shortcuts duplicate another Kael Shot action or collide with macOS system shortcuts. Update highlighted rows to prevent conflicts."
+                            : (!conflictingShortcutNames.isEmpty
+                                ? "Some shortcuts share the same key combination. Update highlighted rows to prevent conflicts."
+                                : "Some shortcuts conflict with common macOS system shortcuts. Update highlighted rows or disable the system binding.")
+                    )
+                    .font(.system(size: 12))
+                    .foregroundStyle(.primary)
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(DesignTokens.warning.opacity(0.12))
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8)
+                        .stroke(DesignTokens.warning.opacity(0.32), lineWidth: 0.75)
+                )
+            }
+
             SystemScreenshotShortcutsCard()
 
             SettingGroup(title: "Customizable Shortcuts") {
@@ -101,6 +159,12 @@ struct ShortcutSettingsView: View {
                     shortcutRow("Capture Area", name: .captureArea, showDivider: true)
                     shortcutRow("Capture Fullscreen", name: .captureFullscreen, showDivider: true)
                     shortcutRow("Capture Window", name: .captureWindow, showDivider: true)
+                    shortcutRow(
+                        "Capture Window Under Cursor",
+                        name: .captureWindowUnderCursor,
+                        showDivider: true,
+                        help: "Immediately capture the topmost window beneath the mouse pointer"
+                    )
                     shortcutRow("Capture Text (OCR)", name: .captureText, showDivider: true)
                     shortcutRow("Scrolling Capture", name: .captureScrolling, showDivider: true)
                     shortcutRow("Screen Color Picker", name: .pickScreenColor, showDivider: true)
@@ -167,9 +231,31 @@ struct ShortcutSettingsView: View {
         showDivider: Bool = false,
         help: LocalizedStringKey? = nil
     ) -> some View {
+        let isConflicting = conflictingShortcutNames.contains(name.rawValue)
+        let systemConflict = systemConflictingShortcuts[name.rawValue]
         let row = SettingRow(label: label, showDivider: showDivider) {
-            KeyboardShortcuts.Recorder(for: name)
+            HStack(spacing: 8) {
+                if isConflicting {
+                    Label("Conflict", systemImage: "exclamationmark.triangle.fill")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(DesignTokens.warning)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(DesignTokens.warning.opacity(0.14), in: Capsule())
+                } else if let systemConflict {
+                    Label(systemConflict, systemImage: "exclamationmark.triangle.fill")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(DesignTokens.warning)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(DesignTokens.warning.opacity(0.14), in: Capsule())
+                        .help("Conflicts with macOS system shortcut (\(systemConflict))")
+                }
+                KeyboardShortcuts.Recorder(for: name) { _ in
+                    conflictRevision &+= 1
+                }
                 .controlSize(.small)
+            }
         }
 
         if let help {
@@ -323,7 +409,7 @@ private struct SystemScreenshotShortcutsCard: View {
                 banner(
                     icon: "exclamationmark.triangle",
                     tint: .orange,
-                    text: "macOS still uses ⇧⌘3, ⇧⌘4 and ⇧⌘5 for its own screenshots. To use them for kaelShot, turn off the shortcuts under Keyboard Shortcuts → Screenshots."
+                    text: "macOS still uses ⇧⌘3, ⇧⌘4 and ⇧⌘5 for its own screenshots. To use them for Kael Shot, turn off the shortcuts under Keyboard Shortcuts → Screenshots."
                 ) {
                     Button("Open Keyboard Settings") { NSWorkspace.shared.open(SystemScreenshotShortcuts.settingsURL) }
                 }
@@ -331,7 +417,7 @@ private struct SystemScreenshotShortcutsCard: View {
                 banner(
                     icon: "keyboard",
                     tint: .blue,
-                    text: "The macOS screenshot shortcuts are off. kaelShot can take them over: ⇧⌘3 Capture Fullscreen, ⇧⌘4 Capture Area, ⇧⌘5 All-in-One."
+                    text: "The macOS screenshot shortcuts are off. Kael Shot can take them over: ⇧⌘3 Capture Fullscreen, ⇧⌘4 Capture Area, ⇧⌘5 All-in-One."
                 ) {
                     Button("Use ⇧⌘3 / ⇧⌘4 / ⇧⌘5") {
                         for (name, key) in Self.assignments {
@@ -364,5 +450,68 @@ private struct SystemScreenshotShortcutsCard: View {
         .background(tint.opacity(0.08))
         .clipShape(RoundedRectangle(cornerRadius: 8))
         .overlay(RoundedRectangle(cornerRadius: 8).stroke(tint.opacity(0.2), lineWidth: 0.5))
+    }
+}
+
+/// Detects collisions between a recorded `KeyboardShortcuts.Shortcut` and
+/// common macOS system-wide keybindings.
+@MainActor
+enum SystemShortcutConflictChecker {
+    private struct SystemBinding {
+        let key: KeyboardShortcuts.Key
+        let modifiers: NSEvent.ModifierFlags
+        let localizedName: () -> String
+        let requiresSystemScreenshotEnabled: Bool
+
+        init(
+            _ key: KeyboardShortcuts.Key,
+            _ modifiers: NSEvent.ModifierFlags,
+            requiresSystemScreenshotEnabled: Bool = false,
+            name: @escaping () -> String
+        ) {
+            self.key = key
+            self.modifiers = modifiers
+            self.requiresSystemScreenshotEnabled = requiresSystemScreenshotEnabled
+            self.localizedName = name
+        }
+    }
+
+    private static let knownBindings: [SystemBinding] = [
+        SystemBinding(.three, [.command, .shift], requiresSystemScreenshotEnabled: true) { String(localized: "macOS Screenshot") },
+        SystemBinding(.four, [.command, .shift], requiresSystemScreenshotEnabled: true) { String(localized: "macOS Screenshot") },
+        SystemBinding(.five, [.command, .shift], requiresSystemScreenshotEnabled: true) { String(localized: "macOS Screenshot") },
+        SystemBinding(.space, [.command]) { String(localized: "Spotlight") },
+        SystemBinding(.space, [.control]) { String(localized: "Input Source") },
+        SystemBinding(.tab, [.command]) { String(localized: "App Switcher") },
+        SystemBinding(.q, [.command]) { String(localized: "Quit App") },
+        SystemBinding(.w, [.command]) { String(localized: "Close Window") },
+        SystemBinding(.h, [.command]) { String(localized: "Hide App") },
+        SystemBinding(.m, [.command]) { String(localized: "Minimize") },
+        SystemBinding(.c, [.command]) { String(localized: "System Copy") },
+        SystemBinding(.v, [.command]) { String(localized: "System Paste") },
+        SystemBinding(.x, [.command]) { String(localized: "System Cut") },
+        SystemBinding(.z, [.command]) { String(localized: "System Undo") },
+        SystemBinding(.a, [.command]) { String(localized: "Select All") },
+        SystemBinding(.s, [.command]) { String(localized: "System Save") },
+        SystemBinding(.p, [.command]) { String(localized: "System Print") },
+        SystemBinding(.f, [.command]) { String(localized: "System Find") },
+        SystemBinding(.escape, [.command, .option]) { String(localized: "Force Quit") },
+        SystemBinding(.upArrow, [.control]) { String(localized: "Mission Control") },
+        SystemBinding(.downArrow, [.control]) { String(localized: "Mission Control") },
+        SystemBinding(.leftArrow, [.control]) { String(localized: "Switch Space") },
+        SystemBinding(.rightArrow, [.control]) { String(localized: "Switch Space") },
+    ]
+
+    static func conflictName(for shortcut: KeyboardShortcuts.Shortcut) -> String? {
+        for binding in knownBindings {
+            if binding.requiresSystemScreenshotEnabled && !SystemScreenshotShortcuts.areEnabled {
+                continue
+            }
+            let target = KeyboardShortcuts.Shortcut(binding.key, modifiers: binding.modifiers)
+            if shortcut == target {
+                return binding.localizedName()
+            }
+        }
+        return nil
     }
 }

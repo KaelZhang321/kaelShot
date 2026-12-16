@@ -1,8 +1,11 @@
 // App/Sources/ColorPicker/ColorPickerCoordinator.swift
 import AppKit
 import CaptureKit
+import os.log
 import SharedKit
 import SwiftUI
+
+private let colorPickerLogger = Logger(subsystem: "com.kaelzhang.kaelshot", category: "ColorPicker")
 
 /// Native macOS Screen Color Picker with a crisp 11x11 pixel loupe and instant HEX/RGB/HSL/SwiftUI copy.
 @MainActor
@@ -14,6 +17,7 @@ final class ColorPickerCoordinator {
 
     private let settings: AppSettings
     private var isActive = false
+    private var cursorPushed = false
     private var screenCaptures: [CGDirectDisplayID: CapturedDisplay] = [:]
     private var overlayWindows: [ColorPickerOverlayPanel] = []
     private var loupeWindow: NSPanel?
@@ -21,6 +25,8 @@ final class ColorPickerCoordinator {
     private var toastWindow: ToastWindow?
     private var localKeyMonitor: Any?
     private var globalKeyMonitor: Any?
+    private var localMouseMonitor: Any?
+    private var globalMouseMonitor: Any?
     private var currentSample: ScreenColorSample?
     private var currentScreen: NSScreen?
 
@@ -46,29 +52,35 @@ final class ColorPickerCoordinator {
             return
         }
 
-        Task { @MainActor in
-            guard CGPreflightScreenCaptureAccess() else {
-                CGRequestScreenCaptureAccess()
-                showToast(
-                    String(localized: "Screen Recording permission is required for Color Picker"),
-                    icon: "exclamationmark.triangle.fill",
-                    iconColor: .systemYellow,
-                    screen: NSScreen.main
-                )
-                return
-            }
+        guard PermissionManager.hasScreenRecordingAccess() else {
+            PermissionManager.presentScreenRecordingRequiredAlert()
+            return
+        }
 
-            isActive = true
+        isActive = true
+        Task { @MainActor in
+            // Let any open Menu Bar NSMenu or All-in-One overlay finish closing
+            // before ScreenCaptureKit grabs the display pixels.
+            try? await Task.sleep(for: .milliseconds(60))
+            guard isActive else { return }
+
             let captured = await captureAllDisplays()
             guard !captured.isEmpty, isActive else {
                 isActive = false
+                colorPickerLogger.error("Color picker aborted: failed to capture any display")
+                showToast(
+                    String(localized: "Screen Recording permission is required for Color Picker"),
+                    icon: "exclamationmark.triangle.fill",
+                    iconColor: .systemOrange,
+                    screen: screenContaining(NSEvent.mouseLocation) ?? NSScreen.main
+                )
                 return
             }
 
             screenCaptures = captured
             presentOverlays()
             presentLoupe()
-            installKeyboardMonitors()
+            installEventMonitors()
             updateAtMouseLocation(NSEvent.mouseLocation)
         }
     }
@@ -82,11 +94,31 @@ final class ColorPickerCoordinator {
 
     private func captureAllDisplays() async -> [CGDirectDisplayID: CapturedDisplay] {
         var captures: [CGDirectDisplayID: CapturedDisplay] = [:]
-        for screen in NSScreen.screens {
-            let displayID = screen.displayID
-            if let result = try? await ScreenCaptureManager.captureFullscreen(displayID: displayID, showsCursor: false),
-               let sampler = ScreenPixelSampler(image: result.image) {
-                captures[displayID] = CapturedDisplay(screen: screen, sampler: sampler)
+        let screensByID = Dictionary(uniqueKeysWithValues: NSScreen.screens.map { ($0.displayID, $0) })
+
+        do {
+            let images = try await ScreenCaptureManager.captureAllDisplays(showsCursor: false)
+            for (displayID, image) in images {
+                if let screen = screensByID[displayID],
+                   let sampler = ScreenPixelSampler(image: image) {
+                    captures[displayID] = CapturedDisplay(screen: screen, sampler: sampler)
+                }
+            }
+        } catch {
+            colorPickerLogger.warning("Batch display capture failed, retrying per display: \(error.localizedDescription, privacy: .public)")
+        }
+
+        if captures.isEmpty {
+            for screen in NSScreen.screens {
+                let displayID = screen.displayID
+                do {
+                    let result = try await ScreenCaptureManager.captureFullscreen(displayID: displayID, showsCursor: false)
+                    if let sampler = ScreenPixelSampler(image: result.image) {
+                        captures[displayID] = CapturedDisplay(screen: screen, sampler: sampler)
+                    }
+                } catch {
+                    colorPickerLogger.error("Display \(displayID, privacy: .public) capture failed: \(error.localizedDescription, privacy: .public)")
+                }
             }
         }
         return captures
@@ -106,6 +138,9 @@ final class ColorPickerCoordinator {
             panel.isOpaque = false
             panel.backgroundColor = .clear
             panel.hasShadow = false
+            panel.ignoresMouseEvents = false
+            panel.isMovable = false
+            panel.isReleasedWhenClosed = false
             panel.hidesOnDeactivate = false
             panel.acceptsMouseMovedEvents = true
             panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
@@ -125,13 +160,19 @@ final class ColorPickerCoordinator {
             overlayWindows.append(panel)
         }
 
+        let keyPanel: ColorPickerOverlayPanel?
         if let activeScreen = screenContaining(NSEvent.mouseLocation),
            let matchingPanel = overlayWindows.first(where: { $0.frame == activeScreen.frame }) {
-            matchingPanel.makeKey()
+            keyPanel = matchingPanel
         } else {
-            overlayWindows.first?.makeKey()
+            keyPanel = overlayWindows.first
+        }
+        keyPanel?.makeKey()
+        if let contentView = keyPanel?.contentView {
+            keyPanel?.makeFirstResponder(contentView)
         }
         NSCursor.crosshair.push()
+        cursorPushed = true
     }
 
     private func presentLoupe() {
@@ -146,21 +187,36 @@ final class ColorPickerCoordinator {
         panel.backgroundColor = .clear
         panel.hasShadow = true
         panel.ignoresMouseEvents = true
+        panel.isReleasedWhenClosed = false
         panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
-        panel.contentView = NSHostingView(rootView: ColorPickerLoupeView(model: loupeViewModel))
+        panel.contentView = NSHostingView(
+            rootView: ColorPickerLoupeView(model: loupeViewModel)
+                .environment(\.locale, settings.appLanguage.locale)
+        )
         panel.orderFrontRegardless()
         loupeWindow = panel
     }
 
-    private func installKeyboardMonitors() {
+    private func installEventMonitors() {
         localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self else { return event }
             return self.handleKeyDown(event) ? nil : event
         }
-        globalKeyMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            Task { @MainActor in
-                _ = self?.handleKeyDown(event)
+        localMouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged]) { [weak self] event in
+            self?.updateAtMouseLocation(NSEvent.mouseLocation)
+            return event
+        }
+        if AXIsProcessTrusted() {
+            globalKeyMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                Task { @MainActor in
+                    _ = self?.handleKeyDown(event)
+                }
+            }
+            globalMouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged]) { [weak self] _ in
+                Task { @MainActor in
+                    self?.updateAtMouseLocation(NSEvent.mouseLocation)
+                }
             }
         }
     }
@@ -306,7 +362,18 @@ final class ColorPickerCoordinator {
             NSEvent.removeMonitor(globalKeyMonitor)
             self.globalKeyMonitor = nil
         }
-        NSCursor.pop()
+        if let localMouseMonitor {
+            NSEvent.removeMonitor(localMouseMonitor)
+            self.localMouseMonitor = nil
+        }
+        if let globalMouseMonitor {
+            NSEvent.removeMonitor(globalMouseMonitor)
+            self.globalMouseMonitor = nil
+        }
+        if cursorPushed {
+            NSCursor.pop()
+            cursorPushed = false
+        }
         loupeWindow?.orderOut(nil)
         loupeWindow = nil
         for window in overlayWindows {
@@ -341,6 +408,18 @@ private final class ColorPickerTrackingView: NSView {
     var onRightClick: (() -> Void)?
 
     private var trackingArea: NSTrackingArea?
+
+    override var acceptsFirstResponder: Bool { true }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func draw(_ dirtyRect: NSRect) {
+        // Non-zero alpha is mandatory on macOS WindowServer so borderless
+        // non-opaque panels intercept mouseMoved / mouseDown instead of
+        // passing clicks straight through to underlying windows.
+        NSColor(white: 0, alpha: 0.002).setFill()
+        dirtyRect.fill()
+    }
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
@@ -469,11 +548,7 @@ private struct ColorPickerLoupeView: View {
         }
         .padding(10)
         .frame(width: 196, height: 228)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .stroke(Color.white.opacity(0.18), lineWidth: 0.75)
-        )
+        .liquidGlassToolbar(cornerRadius: 16)
         .environment(\.colorScheme, .dark)
     }
 }

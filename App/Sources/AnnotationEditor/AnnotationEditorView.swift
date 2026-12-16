@@ -21,11 +21,15 @@ struct AnnotationEditorView: View {
     let onDragStarted: () -> Void
     let onDragEnded: () -> Void
     let onCancel: () -> Void
+    let autoSmartRedact: Bool
+    let onAI: ((CGImage) -> Void)?
 
     /// The working image shown in the canvas. Starts equal to
     /// `initialSourceImage` and is swapped if a crop commit includes a
     /// rotate or flip. Annotations live in this image's coordinate space.
     @State private var sourceImage: CGImage
+    @State private var isSmartRedacting = false
+    @State private var smartRedactStatus: String?
 
     init(
         sourceImage: CGImage,
@@ -35,6 +39,8 @@ struct AnnotationEditorView: View {
         captureDate: Date,
         screenshotOutput: ScreenshotOutputOptions,
         screenshotFilenameTemplate: String,
+        autoSmartRedact: Bool = false,
+        onAI: ((CGImage) -> Void)? = nil,
         onSave: @escaping (CGImage) -> Void,
         onSaveAs: @escaping (CGImage) -> Void,
         onCopy: @escaping (CGImage) -> Void,
@@ -50,6 +56,8 @@ struct AnnotationEditorView: View {
         self.captureDate = captureDate
         self.screenshotOutput = screenshotOutput
         self.screenshotFilenameTemplate = screenshotFilenameTemplate
+        self.autoSmartRedact = autoSmartRedact
+        self.onAI = onAI
         self.onSave = onSave
         self.onSaveAs = onSaveAs
         self.onCopy = onCopy
@@ -73,6 +81,7 @@ struct AnnotationEditorView: View {
     @AppStorage("annotationCounterSize") private var savedCounterSize: Double = 20
     @AppStorage("annotationHighlighterWidth") private var savedHighlighterWidth: Double = 20
     @AppStorage("annotationRedactionMode") private var redactionMode: RedactionMode = .pixelate
+    @AppStorage("annotationRedactionShape") private var redactionShape: RedactionShape = .rectangle
     @AppStorage("annotationStrokePattern") private var savedStrokePattern: StrokePattern = .solid
     @AppStorage("annotationArrowHead") private var arrowHead: ArrowHeadStyle = .standard
     @AppStorage("annotationTextFillEnabled") private var textFillEnabled: Bool = false
@@ -249,6 +258,11 @@ struct AnnotationEditorView: View {
         .background(escapeKeyHandler)
         .background(saveAsKeyHandler)
         .onDisappear { invalidateDragCache() }
+        .task {
+            if autoSmartRedact {
+                await runSmartPrivacyRedact()
+            }
+        }
     }
 
     /// A zero-size button is the same key-equivalent mechanism the toolbar's
@@ -305,12 +319,38 @@ struct AnnotationEditorView: View {
         )
     }
 
-    private static let canvasBackground = Color(white: 0.12)
+    private static let canvasBackground = Color(hex: 0x111318)
 
     private var editorContent: some View {
         VStack(spacing: 0) {
             toolbar
                 .background(Self.canvasBackground)
+
+            if let smartRedactStatus {
+                HStack(spacing: 8) {
+                    Image(systemName: "eye.slash.fill")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(DesignTokens.primaryHover)
+                    Text(smartRedactStatus)
+                        .font(.system(size: 12))
+                        .foregroundStyle(.white.opacity(0.92))
+                    Spacer()
+                    Button {
+                        self.smartRedactStatus = nil
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(.white.opacity(0.65))
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 7)
+                .background(DesignTokens.primary.opacity(0.18))
+                .overlay(alignment: .bottom) {
+                    Rectangle().fill(DesignTokens.primary.opacity(0.32)).frame(height: 0.75)
+                }
+            }
 
             if showBeautifyPanel {
                 BeautifyPanel(settings: beautifySettingsBinding)
@@ -322,6 +362,35 @@ struct AnnotationEditorView: View {
             zoomBar
         }
         .annotationToolShortcuts(currentTool: $currentTool, isEnabled: !isEditingText)
+    }
+
+    private func runSmartPrivacyRedact() async {
+        guard !isSmartRedacting else { return }
+        isSmartRedacting = true
+        let image = sourceImage
+        let mode = redactionMode
+        let blockSize = max(10, CGFloat(savedBlockSize))
+        let appSettings = AppSettings()
+        let privacyOptions = PrivacyDetectionOptions.from(
+            disabledKindRawValues: appSettings.privacyDisabledKinds,
+            customKeywords: appSettings.privacyCustomKeywords
+        )
+        let findings = await PrivacyDetector.detect(in: image, options: privacyOptions)
+        isSmartRedacting = false
+
+        guard !findings.isEmpty else {
+            smartRedactStatus = String(localized: "No sensitive information detected.")
+            return
+        }
+
+        let objects: [any AnnotationObject] = findings.map { finding in
+            PixelateObject(rect: finding.boundingBox, blockSize: blockSize, mode: mode)
+        }
+        document.addObjects(objects)
+        currentTool = .select
+        handleDocumentChanged()
+        let summary = PrivacyDetector.summaryText(for: findings)
+        smartRedactStatus = String(localized: "Auto-redacted \(findings.count) item(s) (\(summary)). Click any block to adjust or remove.")
     }
 
     private var toolbar: some View {
@@ -336,6 +405,7 @@ struct AnnotationEditorView: View {
             textOutlineEnabled: $textOutlineEnabled,
             textStrokeEnabled: $textStrokeEnabled,
             redactionMode: $redactionMode,
+            redactionShape: $redactionShape,
             showBeautifyPanel: $showBeautifyPanel,
             isEditingText: isEditingText,
             canUndo: document.canUndo,
@@ -354,6 +424,17 @@ struct AnnotationEditorView: View {
             isDragDisabled: isEditingText,
             onCancel: onCancel,
             onCrop: { isCropMode = true },
+            isSmartRedacting: isSmartRedacting,
+            onSmartRedact: {
+                Task { await runSmartPrivacyRedact() }
+            },
+            onAI: onAI.map { handler in
+                {
+                    if let rendered = renderedOutputImage() {
+                        handler(rendered)
+                    }
+                }
+            },
             presets: presets,
             onApplyPreset: applyPreset,
             onSavePreset: saveCurrentStyleAsPreset,
@@ -407,6 +488,7 @@ struct AnnotationEditorView: View {
             currentTool: currentTool,
             currentStyle: currentStyle,
             redactionMode: redactionMode,
+            redactionShape: redactionShape,
             textFontSize: effectiveTextFontSize,
             textFillColor: textFillColor,
             textOutlineColor: textOutlineColor,

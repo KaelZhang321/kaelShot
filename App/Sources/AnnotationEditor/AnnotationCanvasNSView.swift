@@ -104,11 +104,18 @@ final class AnnotationCanvasNSView: NSView {
     var document: AnnotationDocument?
     var annotationClipboard = AnnotationClipboard.shared
     var sourceImage: CGImage?
+    /// When `false` (used by the All-in-One capture overlay sitting directly over
+    /// the static frozen desktop window), the canvas stays transparent and only
+    /// composites annotations so the underlying desktop pixels never jitter or scale.
+    var drawsSourceImageBackground: Bool = true
+    override var isOpaque: Bool { drawsSourceImageBackground }
     var currentTool: AnnotationTool = .select
     var currentStyle: StrokeStyle = StrokeStyle() {
         didSet { syncEditorStyle() }
     }
     var redactionMode: RedactionMode = .pixelate
+    var redactionShape: RedactionShape = .rectangle
+    private var activePixelateStroke: PixelateObject?
     /// Font size used for newly created TextObjects and propagated live to
     /// the inline editor. Pushed from SwiftUI by AnnotationCanvasView.
     var currentTextFontSize: CGFloat = 48 {
@@ -446,16 +453,25 @@ final class AnnotationCanvasNSView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
 
-        ctx.setFillColor(CGColor(gray: 0.12, alpha: 1))
-        ctx.fill(bounds)
-        if let img = sourceImage {
-            drawTransparencyChecker(ctx: ctx, outside: CGRect(x: 0, y: 0, width: CGFloat(img.width) * zoomScale, height: CGFloat(img.height) * zoomScale), dirtyRect: dirtyRect)
+        if drawsSourceImageBackground {
+            ctx.setFillColor(CGColor(gray: 0.12, alpha: 1))
+            ctx.fill(bounds)
+            if let img = sourceImage {
+                drawTransparencyChecker(ctx: ctx, outside: CGRect(x: 0, y: 0, width: CGFloat(img.width) * zoomScale, height: CGFloat(img.height) * zoomScale), dirtyRect: dirtyRect)
+            }
+        } else {
+            // Paint an imperceptible non-zero alpha so macOS WindowServer treats
+            // this borderless transparent panel as hit-testable instead of
+            // passing clicks through to the frozen desktop window underneath.
+            ctx.clear(dirtyRect)
+            ctx.setFillColor(CGColor(gray: 0, alpha: 0.002))
+            ctx.fill(dirtyRect)
         }
 
         ctx.saveGState()
         ctx.scaleBy(x: zoomScale, y: zoomScale)
 
-        if let img = sourceImage {
+        if drawsSourceImageBackground, let img = sourceImage {
             let imgW = CGFloat(img.width)
             let imgH = CGFloat(img.height)
             ctx.saveGState()
@@ -492,6 +508,14 @@ final class AnnotationCanvasNSView: NSView {
                 freehand.render(in: ctx)
             }
 
+            if let activePixelate = activePixelateStroke {
+                if let src = sourceImage {
+                    activePixelate.renderWithSource(in: ctx, sourceImage: src)
+                } else {
+                    activePixelate.render(in: ctx)
+                }
+            }
+
             if let selected = doc.selectedObject {
                 if let text = selected as? TextObject, text === editingOriginalObject {
                     // The live inline editor draws matching selection chrome below.
@@ -505,7 +529,7 @@ final class AnnotationCanvasNSView: NSView {
             }
 
             if let drag = previewDrag,
-               isDragging, activeResizeHandle == nil,
+               isDragging, activeResizeHandle == nil, activePixelateStroke == nil,
                currentTool != .select, currentTool != .freehand, currentTool != .text, currentTool != .highlighter {
                 drawPreview(ctx: ctx, from: drag.start, to: drag.end)
             }
@@ -864,7 +888,24 @@ final class AnnotationCanvasNSView: NSView {
         case .arrow, .line: ctx.move(to: start); ctx.addLine(to: end); ctx.strokePath()
         case .rectangle, .spotlight: ctx.stroke(rect)
         case .ellipse: ctx.strokeEllipse(in: rect)
-        case .pixelate: ctx.setFillColor(CGColor(gray: 0.5, alpha: 0.3)); ctx.fill(rect)
+        case .pixelate:
+            if let src = sourceImage, rect.width > 1, rect.height > 1 {
+                ctx.setAlpha(1.0)
+                let preview = PixelateObject(
+                    rect: rect,
+                    blockSize: currentStyle.lineWidth,
+                    mode: redactionMode
+                )
+                preview.style = currentStyle
+                preview.renderWithSource(in: ctx, sourceImage: src)
+                ctx.setStrokeColor(CGColor(gray: 1.0, alpha: 0.85))
+                ctx.setLineWidth(max(1.0, 1.0 / zoomScale))
+                ctx.setLineDash(phase: 0, lengths: [4 / zoomScale, 3 / zoomScale])
+                ctx.stroke(rect)
+            } else {
+                ctx.setFillColor(CGColor(gray: 0.5, alpha: 0.3))
+                ctx.fill(rect)
+            }
         case .counter:
             let tip = counterTip(from: start, to: end, radius: currentStyle.lineWidth)
             CounterObject(center: start, tip: tip, number: nextCounterNumber(), radius: currentStyle.lineWidth, style: currentStyle)
@@ -1020,6 +1061,15 @@ final class AnnotationCanvasNSView: NSView {
             } else {
                 activeFreehand = FreehandObject(points: [point], style: currentStyle)
             }
+        } else if currentTool == .pixelate && redactionShape == .brush {
+            let stroke = PixelateObject(
+                strokePoints: [point],
+                brushWidth: max(16, currentStyle.lineWidth * 2.5),
+                blockSize: currentStyle.lineWidth,
+                mode: redactionMode
+            )
+            stroke.style = currentStyle
+            activePixelateStroke = stroke
         }
 
         needsDisplay = true
@@ -1067,6 +1117,8 @@ final class AnnotationCanvasNSView: NSView {
             } else {
                 activeFreehand?.addPoint(point)
             }
+        } else if let activePixelate = activePixelateStroke {
+            activePixelate.appendPoint(point)
         }
 
         needsDisplay = true
@@ -1132,7 +1184,7 @@ final class AnnotationCanvasNSView: NSView {
         if let rect = obj as? RectangleObject { rect.rect = newRect }
         else if let spotlight = obj as? SpotlightObject { spotlight.rect = newRect }
         else if let ellipse = obj as? EllipseObject { ellipse.rect = newRect }
-        else if let pixelate = obj as? PixelateObject { pixelate.rect = newRect }
+        else if let pixelate = obj as? PixelateObject, !pixelate.isBrushStroke { pixelate.rect = newRect }
         else if let text = obj as? TextObject {
             if text.boxSize != nil, let textHandle = handle.textResizeHandle {
                 let rect = TextResizeGeometry.rect(
@@ -1289,16 +1341,23 @@ final class AnnotationCanvasNSView: NSView {
                 activeFreehand = nil
                 highlighterSnapRect = nil
             case .pixelate:
-                let rect = CGRect(x: min(start.x, end.x), y: min(start.y, end.y),
-                                  width: abs(end.x - start.x), height: abs(end.y - start.y))
-                if rect.width > 5 / zoomScale && rect.height > 5 / zoomScale {
-                    let redaction = PixelateObject(
-                        rect: rect,
-                        blockSize: currentStyle.lineWidth,
-                        mode: redactionMode
-                    )
-                    redaction.style = currentStyle
-                    doc.addObject(redaction)
+                if let activePixelate = activePixelateStroke {
+                    if let points = activePixelate.strokePoints, !points.isEmpty {
+                        doc.addObject(activePixelate)
+                    }
+                    activePixelateStroke = nil
+                } else {
+                    let rect = CGRect(x: min(start.x, end.x), y: min(start.y, end.y),
+                                      width: abs(end.x - start.x), height: abs(end.y - start.y))
+                    if rect.width > 5 / zoomScale && rect.height > 5 / zoomScale {
+                        let redaction = PixelateObject(
+                            rect: rect,
+                            blockSize: currentStyle.lineWidth,
+                            mode: redactionMode
+                        )
+                        redaction.style = currentStyle
+                        doc.addObject(redaction)
+                    }
                 }
             case .counter:
                 let number = nextCounterNumber()
@@ -1440,7 +1499,17 @@ final class AnnotationCanvasNSView: NSView {
         let editor = AnnotationTextEditor(frame: .zero)
         editor.editorDelegate = self
         editor.zoomScale = zoomScale
-        editor.imageOrigin = imagePoint
+        if existing == nil {
+            let scale = max(zoomScale, 0.1)
+            let maxX = max(0, bounds.width / scale - 72)
+            let maxY = max(0, bounds.height / scale - max(36, currentTextFontSize + 12))
+            editor.imageOrigin = CGPoint(
+                x: min(max(0, imagePoint.x), maxX),
+                y: min(max(0, imagePoint.y), maxY)
+            )
+        } else {
+            editor.imageOrigin = imagePoint
+        }
         addSubview(editor)
         textEditor = editor
 

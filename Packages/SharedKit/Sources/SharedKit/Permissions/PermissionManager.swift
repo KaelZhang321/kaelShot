@@ -2,6 +2,7 @@ import AppKit
 import AVFoundation
 import CoreGraphics
 import Observation
+import Security
 @preconcurrency import ScreenCaptureKit
 
 public enum PermissionKind: String, CaseIterable, Sendable {
@@ -49,12 +50,137 @@ public final class PermissionManager {
 
     // MARK: - Screen Recording
 
+    /// Fast, silent Screen Recording authorization check that NEVER triggers a
+    /// macOS TCC system dialog.
+    public static func hasScreenRecordingAccess() -> Bool {
+        CGPreflightScreenCaptureAccess()
+    }
+
+    /// Returns `true` when the running bundle is ad-hoc signed (`codesign -s -`).
+    /// Ad-hoc binaries get a new CDHash on every rebuild, which causes macOS TCC
+    /// to reject an existing Privacy & Security toggle (`errSecCSReqFailed`) until
+    /// the stale entry is removed (`−`) and the current `.app` is re-added (`+`).
+    public static var isAdHocSigned: Bool {
+        var code: SecCode?
+        guard SecCodeCopySelf([], &code) == errSecSuccess, let selfCode = code else {
+            return false
+        }
+        var staticCode: SecStaticCode?
+        guard SecCodeCopyStaticCode(selfCode, [], &staticCode) == errSecSuccess,
+              let resolvedStaticCode = staticCode else {
+            return false
+        }
+        var infoCF: CFDictionary?
+        guard SecCodeCopySigningInformation(
+            resolvedStaticCode,
+            SecCSFlags(rawValue: kSecCSSigningInformation),
+            &infoCF
+        ) == errSecSuccess,
+              let info = infoCF as? [String: Any],
+              let flags = info[kSecCodeInfoFlags as String] as? UInt32 else {
+            return false
+        }
+        return (flags & SecCodeSignatureFlags.adhoc.rawValue) != 0
+    }
+
+    /// Checks Screen Recording permission silently without triggering OS prompts.
+    /// Calling `SCShareableContent` while `CGPreflightScreenCaptureAccess()` is
+    /// `false` causes macOS 15/26/27 to pop up a TCC dialog on every check.
     public func checkScreenRecordingPermission() async {
+        guard CGPreflightScreenCaptureAccess() else {
+            screenRecordingGranted = false
+            return
+        }
         do {
-            _ = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
+            _ = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
             screenRecordingGranted = true
         } catch {
             screenRecordingGranted = false
+        }
+    }
+
+    /// Prompts macOS to register the current app binary in Screen Recording
+    /// settings, refreshes status, and opens System Settings if still denied.
+    public func requestScreenRecordingPermission() async {
+        if !CGPreflightScreenCaptureAccess() {
+            _ = CGRequestScreenCaptureAccess()
+        }
+        await checkScreenRecordingPermission()
+        if !screenRecordingGranted {
+            openScreenRecordingSettings()
+        }
+    }
+
+    /// Reveals the running `.app` bundle in Finder so users can drag/add the exact
+    /// binary into System Settings → Privacy & Security → Screen Recording.
+    public static func revealCurrentAppInFinder() {
+        NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
+    }
+
+    /// Relaunches the running app bundle so newly granted macOS Screen Recording
+    /// TCC permissions take effect immediately.
+    public static func relaunchApplication() {
+        let bundleURL = Bundle.main.bundleURL
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.createsNewApplicationInstance = true
+        NSWorkspace.shared.openApplication(at: bundleURL, configuration: configuration) { _, _ in
+            Task { @MainActor in
+                NSApp.terminate(nil)
+            }
+        }
+    }
+
+    private static var isPresentingScreenRecordingAlert = false
+
+    /// Presents a single non-duplicating guidance alert when Screen Recording access
+    /// is missing or invalidated by an ad-hoc rebuild, without placing any black or
+    /// dimming overlay over the desktop.
+    public static func presentScreenRecordingRequiredAlert() {
+        guard !isPresentingScreenRecordingAlert else { return }
+        isPresentingScreenRecordingAlert = true
+        defer { isPresentingScreenRecordingAlert = false }
+
+        let alert = NSAlert()
+        alert.alertStyle = .informational
+        alert.messageText = String(localized: "Screen Recording Permission Required")
+
+        let appPath = Bundle.main.bundleURL.path
+        if isAdHocSigned {
+            alert.informativeText = String(
+                localized: """
+                macOS has not granted Screen Recording access to this build of Kael Shot:
+                \(appPath)
+
+                If Kael Shot is already toggled ON in System Settings from an earlier build, macOS rejects ad-hoc rebuilds because the app signature changed:
+                1. Open Screen Recording settings
+                2. Select Kael Shot and click "−" to remove the old entry
+                3. Click "+" to add this Kael Shot.app, then click Relaunch
+                """
+            )
+        } else {
+            alert.informativeText = String(
+                localized: """
+                Allow Kael Shot in System Settings → Privacy & Security → Screen Recording, then click Relaunch to take effect.
+                """
+            )
+        }
+
+        alert.addButton(withTitle: String(localized: "Open Settings"))
+        alert.addButton(withTitle: String(localized: "Relaunch"))
+        alert.addButton(withTitle: String(localized: "Reveal App"))
+        alert.addButton(withTitle: String(localized: "Cancel"))
+
+        NSApp.activate(ignoringOtherApps: true)
+        switch alert.runModal() {
+        case .alertFirstButtonReturn:
+            _ = CGRequestScreenCaptureAccess()
+            NSWorkspace.shared.open(PermissionKind.screenRecording.settingsURL)
+        case .alertSecondButtonReturn:
+            relaunchApplication()
+        case .alertThirdButtonReturn:
+            revealCurrentAppInFinder()
+        default:
+            break
         }
     }
 

@@ -96,9 +96,38 @@ final class TranslationCoordinator {
         }
     }
 
+    /// Translate already-recognized OCR text directly without re-running Vision OCR.
+    func translate(recognizedText text: String, anchorScreen: NSScreen? = nil) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            showToast("No text detected", icon: "info.circle.fill", iconColor: .systemYellow, screen: anchorScreen)
+            return
+        }
+        let openCard = { [weak self] in
+            guard let self else { return }
+            let region = TextRegion(text: trimmed, boundingBox: .zero, confidence: 1)
+            _ = self.beginTranslationRequest()
+            self.showLoadingResult(
+                regions: [region],
+                target: self.settings.translationTargetLanguage,
+                anchor: nil,
+                anchorScreen: anchorScreen ?? NSScreen.main
+            )
+        }
+        if !settings.translationOnboardingShown {
+            showOnboarding(then: openCard)
+        } else {
+            openCard()
+        }
+    }
+
     // MARK: - Capture flow
 
     private func beginCaptureFlow() {
+        guard PermissionManager.hasScreenRecordingAccess() else {
+            PermissionManager.presentScreenRecordingRequiredAlert()
+            return
+        }
         dismissOverlay()
         for screen in NSScreen.screens {
             let overlay = CaptureOverlayWindow(
@@ -182,7 +211,12 @@ final class TranslationCoordinator {
         translationTask = Task { [weak self, weak window] in
             guard let self else { return }
             do {
-                let regions = try await OCRProcessFallback.recognize(image: image, detectURLs: false)
+                let languages = OCRTextFormatter.recognitionLanguages(primaryLanguage: settings.ocrPrimaryLanguage)
+                let regions = try await OCRProcessFallback.recognize(
+                    image: image,
+                    languages: languages,
+                    detectURLs: false
+                )
                 guard let window,
                       translationGeneration.isCurrent(requestID),
                       resultWindow === window else { return }

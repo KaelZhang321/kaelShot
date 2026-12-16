@@ -29,6 +29,23 @@ public struct HistoryEntry: Identifiable, Codable, Sendable, Equatable, Fetchabl
     public var annotationFileName: String?
     public let fileSize: Int64
     public var cloudURL: String?
+    public var ocrText: String?
+    public var aiSummary: String?
+    public var userNote: String?
+    public var isFavorite: Bool
+    public var folderName: String?
+    public var tagsJSON: String?
+    public var sourceURL: String?
+    public var deletedAt: Date?
+
+    public var tags: [String] {
+        guard let tagsJSON,
+              let data = tagsJSON.data(using: .utf8),
+              let decoded = try? JSONDecoder().decode([String].self, from: data) else {
+            return []
+        }
+        return decoded
+    }
 
     public init(
         id: UUID = UUID(),
@@ -43,7 +60,15 @@ public struct HistoryEntry: Identifiable, Codable, Sendable, Equatable, Fetchabl
         fullImageFileName: String,
         annotationFileName: String? = nil,
         fileSize: Int64,
-        cloudURL: String? = nil
+        cloudURL: String? = nil,
+        ocrText: String? = nil,
+        aiSummary: String? = nil,
+        userNote: String? = nil,
+        isFavorite: Bool = false,
+        folderName: String? = nil,
+        tagsJSON: String? = nil,
+        sourceURL: String? = nil,
+        deletedAt: Date? = nil
     ) {
         self.id = id
         self.createdAt = createdAt
@@ -58,6 +83,14 @@ public struct HistoryEntry: Identifiable, Codable, Sendable, Equatable, Fetchabl
         self.annotationFileName = annotationFileName
         self.fileSize = fileSize
         self.cloudURL = cloudURL
+        self.ocrText = ocrText
+        self.aiSummary = aiSummary
+        self.userNote = userNote
+        self.isFavorite = isFavorite
+        self.folderName = folderName
+        self.tagsJSON = tagsJSON
+        self.sourceURL = sourceURL
+        self.deletedAt = deletedAt
     }
 }
 

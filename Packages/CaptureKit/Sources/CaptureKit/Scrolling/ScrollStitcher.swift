@@ -13,17 +13,21 @@ public enum StitchResult: Equatable, Sendable {
     case alignmentFailed
 }
 
-/// Incrementally stitches captured frames into a single tall image.
+/// Incrementally stitches captured frames into a single tall image using chunked strips.
 /// The vertical offset is estimated externally (by `ScrollCaptureController` using
 /// `ScrollSnapOffsetEstimator`) and passed in.
 ///
 /// Features:
+/// - Chunked strip storage (O(1) append per frame; single composite allocation on export).
+/// - Lightweight downscaled preview synthesis for live HUD updates without copying the full canvas.
 /// - Sticky header and sticky footer exclusion (footer is composited once at the bottom).
 /// - Viewport position tracking so upward scroll backtracking never crops or duplicates content.
 /// - Boundary-strip refresh (from ScrollSnap) so freshly painted rows near the bottom edge
 ///   replace earlier partially painted rows once they scroll safely inside the viewport.
 public final class ScrollStitcher: @unchecked Sendable {
-    private var body: CGImage?
+    private var strips: [CGImage] = []
+    private var bodyWidth = 0
+    private var bodyHeight = 0
     private var lastFrame: CGImage?
     private var headerHeight = 0
     private var footerHeight = 0
@@ -35,17 +39,27 @@ public final class ScrollStitcher: @unchecked Sendable {
 
     /// The stitched page including the sticky footer, if any.
     public var mergedImage: CGImage? {
-        guard let body else { return nil }
-        guard footerHeight > 0, let lastFrame,
-              let footer = lastFrame.cropping(to: CGRect(
-                  x: 0, y: lastFrame.height - footerHeight,
-                  width: lastFrame.width, height: footerHeight
-              )) else { return body }
-        return Self.stack(top: body, bottom: footer)
+        composite(scale: 1.0)
+    }
+
+    /// Generates a lightweight scaled preview suitable for the live scrolling HUD,
+    /// avoiding full-resolution canvas reallocation on every scroll tick.
+    public func makePreviewImage(maxWidth: Int = 260, maxHeight: Int = 1400) -> CGImage? {
+        let footerImage = currentFooterImage()
+        let fullHeight = bodyHeight + (footerImage?.height ?? 0)
+        guard bodyWidth > 0, fullHeight > 0, maxWidth > 0, maxHeight > 0 else { return nil }
+        let scale = min(
+            1.0,
+            CGFloat(maxWidth) / CGFloat(bodyWidth),
+            CGFloat(maxHeight) / CGFloat(fullHeight)
+        )
+        return composite(scale: scale)
     }
 
     public func setInitialFrame(_ frame: CGImage) {
-        body = frame
+        strips = [frame]
+        bodyWidth = frame.width
+        bodyHeight = frame.height
         lastFrame = frame
         headerHeight = 0
         footerHeight = 0
@@ -56,21 +70,22 @@ public final class ScrollStitcher: @unchecked Sendable {
 
     /// Marks the top `height` rows as a sticky header so boundary refresh never overwrites them.
     public func setHeaderHeight(_ height: Int) {
-        guard let body, height >= 0, height < body.height - footerHeight else { return }
+        guard !strips.isEmpty, height >= 0, height < bodyHeight - footerHeight else { return }
         headerHeight = height
     }
 
     /// Excludes the bottom `height` rows of every frame from the stitched body.
     public func setFooterHeight(_ height: Int) {
-        guard let body, height > 0, height < body.height else { return }
+        guard !strips.isEmpty, height > 0, height < bodyHeight else { return }
+        guard trimBottom(rows: height) else { return }
         footerHeight = height
-        self.body = body.cropping(to: CGRect(x: 0, y: 0, width: body.width, height: body.height - height))
+        totalHeight = bodyHeight + footerHeight
     }
 
     /// Stitch a new frame that is scrolled `detectedOffset` pixel rows relative to the previous frame
     /// (positive = down, negative = up).
     public func stitch(newFrame: CGImage, detectedOffset: Int) -> StitchResult {
-        guard let body else {
+        guard !strips.isEmpty else {
             setInitialFrame(newFrame)
             return .stitched(yOffset: 0)
         }
@@ -96,7 +111,7 @@ public final class ScrollStitcher: @unchecked Sendable {
         }
 
         let nextPosition = viewportPosition + detectedOffset
-        let growth = nextPosition + contentBottom - body.height
+        let growth = nextPosition + contentBottom - bodyHeight
 
         if growth <= 0 {
             // Scrolled back down over already-captured content after backtracking.
@@ -109,7 +124,7 @@ public final class ScrollStitcher: @unchecked Sendable {
         // Refresh only recent pixels well inside the scrollable viewport, after lazy content paints.
         let refreshHeight = (lastAppendHeight > 0
                              && lastAppendHeight + growth <= scrollableHeight / 2
-                             && refreshHeightFitsBody(body: body, refresh: lastAppendHeight))
+                             && refreshHeightFitsBody(refresh: lastAppendHeight))
             ? lastAppendHeight
             : 0
 
@@ -123,51 +138,96 @@ public final class ScrollStitcher: @unchecked Sendable {
             return .alignmentFailed
         }
 
-        let baseTop: CGImage
         if refreshHeight > 0 {
-            guard let trimmed = body.cropping(to: CGRect(
-                x: 0, y: 0,
-                width: body.width, height: body.height - refreshHeight
-            )) else {
+            guard trimBottom(rows: refreshHeight) else {
                 return .alignmentFailed
             }
-            baseTop = trimmed
-        } else {
-            baseTop = body
         }
 
-        guard let stacked = Self.stack(top: baseTop, bottom: newRows) else {
-            return .alignmentFailed
-        }
-
-        self.body = stacked
-        self.lastFrame = newFrame
-        self.viewportPosition = nextPosition
-        self.lastAppendHeight = growth
-        self.totalHeight = stacked.height + footerHeight
+        strips.append(newRows)
+        bodyHeight += newRows.height
+        lastFrame = newFrame
+        viewportPosition = nextPosition
+        lastAppendHeight = growth
+        totalHeight = bodyHeight + footerHeight
         return .stitched(yOffset: growth)
     }
 
-    private func refreshHeightFitsBody(body: CGImage, refresh: Int) -> Bool {
-        body.height - refresh > headerHeight
+    private func refreshHeightFitsBody(refresh: Int) -> Bool {
+        bodyHeight - refresh > headerHeight
     }
 
-    private static func stack(top: CGImage, bottom: CGImage) -> CGImage? {
-        let width = top.width
-        let height = top.height + bottom.height
+    private func currentFooterImage() -> CGImage? {
+        guard footerHeight > 0, let lastFrame else { return nil }
+        return lastFrame.cropping(to: CGRect(
+            x: 0, y: lastFrame.height - footerHeight,
+            width: lastFrame.width, height: footerHeight
+        ))
+    }
+
+    @discardableResult
+    private func trimBottom(rows: Int) -> Bool {
+        guard rows > 0, rows < bodyHeight else { return false }
+
+        var remaining = rows
+        var updatedStrips = strips
+        while remaining > 0, let last = updatedStrips.popLast() {
+            if remaining >= last.height {
+                remaining -= last.height
+            } else {
+                let keepHeight = last.height - remaining
+                guard let trimmed = last.cropping(to: CGRect(
+                    x: 0, y: 0,
+                    width: last.width, height: keepHeight
+                )) else {
+                    return false
+                }
+                updatedStrips.append(trimmed)
+                remaining = 0
+            }
+        }
+
+        guard remaining == 0 else { return false }
+        strips = updatedStrips
+        bodyHeight -= rows
+        return true
+    }
+
+    private func composite(scale: CGFloat) -> CGImage? {
+        guard let firstStrip = strips.first, bodyWidth > 0, bodyHeight > 0 else { return nil }
+        let footer = currentFooterImage()
+        let fullHeight = bodyHeight + (footer?.height ?? 0)
+
+        let outWidth = max(1, Int((CGFloat(bodyWidth) * scale).rounded()))
+        let outHeight = max(1, Int((CGFloat(fullHeight) * scale).rounded()))
         guard let ctx = CGContext(
             data: nil,
-            width: width,
-            height: height,
+            width: outWidth,
+            height: outHeight,
             bitsPerComponent: 8,
             bytesPerRow: 0,
-            space: top.colorSpace ?? CGColorSpaceCreateDeviceRGB(),
+            space: firstStrip.colorSpace ?? CGColorSpaceCreateDeviceRGB(),
             bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
         ) else { return nil }
 
-        // CGContext origin is bottom-left.
-        ctx.draw(top, in: CGRect(x: 0, y: bottom.height, width: width, height: top.height))
-        ctx.draw(bottom, in: CGRect(x: 0, y: 0, width: width, height: bottom.height))
+        ctx.interpolationQuality = scale < 1.0 ? .medium : .none
+
+        // CGContext origin is bottom-left; draw strips top-to-bottom.
+        let heightScale = CGFloat(outHeight) / CGFloat(fullHeight)
+        var currentTop = 0
+        for strip in strips {
+            let stripBottomFromTop = currentTop + strip.height
+            let drawY = CGFloat(fullHeight - stripBottomFromTop) * heightScale
+            let drawH = CGFloat(strip.height) * heightScale
+            ctx.draw(strip, in: CGRect(x: 0, y: drawY, width: CGFloat(outWidth), height: drawH))
+            currentTop = stripBottomFromTop
+        }
+
+        if let footer {
+            let drawH = CGFloat(footer.height) * heightScale
+            ctx.draw(footer, in: CGRect(x: 0, y: 0, width: CGFloat(outWidth), height: drawH))
+        }
+
         return ctx.makeImage()
     }
 }

@@ -203,7 +203,7 @@ private struct RecordingSelectionModeRail: View {
             }
         }
         .padding(6)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .liquidGlassCard(cornerRadius: 16)
         .shadow(color: .black.opacity(0.24), radius: 18, y: 6)
         .padding(.horizontal, 2)
     }

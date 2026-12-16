@@ -10,6 +10,7 @@ struct AutomationURLActionTests {
             ("kaelshot://grab/area", .captureArea),
             ("kaelshot://grab/fullscreen", .captureFullscreen),
             ("kaelshot://grab/window", .captureWindow),
+            ("kaelshot://grab/window-under-cursor", .captureWindowUnderCursor),
             ("kaelshot://grab/all-in-one", .captureAllInOne),
             ("kaelshot://grab/scrolling", .captureScrolling),
             ("kaelshot://grab/self-timer", .captureSelfTimer),

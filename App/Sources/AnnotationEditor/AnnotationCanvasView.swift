@@ -7,9 +7,11 @@ import SharedKit
 struct AnnotationCanvasView: NSViewRepresentable {
     let document: AnnotationDocument
     let sourceImage: CGImage
+    var drawsSourceImageBackground: Bool = true
     let currentTool: AnnotationTool
     let currentStyle: AnnotationKit.StrokeStyle
     let redactionMode: RedactionMode
+    var redactionShape: RedactionShape = .rectangle
     /// Font size for the text tool / active inline edit. Bound to the
     /// font-size slider in SwiftUI.
     let textFontSize: CGFloat
@@ -53,9 +55,11 @@ struct AnnotationCanvasView: NSViewRepresentable {
         let view = AnnotationCanvasNSView()
         view.document = document
         view.sourceImage = sourceImage
+        view.drawsSourceImageBackground = drawsSourceImageBackground
         view.currentTool = currentTool
         view.currentStyle = currentStyle
         view.redactionMode = redactionMode
+        view.redactionShape = redactionShape
         view.currentTextFontSize = textFontSize
         view.currentTextFillColor = textFillColor
         view.currentTextOutlineColor = textOutlineColor
@@ -89,9 +93,11 @@ struct AnnotationCanvasView: NSViewRepresentable {
     func updateNSView(_ nsView: AnnotationCanvasNSView, context: Context) {
         let toolChanged = nsView.currentTool != currentTool
         nsView.sourceImage = sourceImage
+        nsView.drawsSourceImageBackground = drawsSourceImageBackground
         nsView.currentTool = currentTool
         nsView.currentStyle = currentStyle
         nsView.redactionMode = redactionMode
+        nsView.redactionShape = redactionShape
         nsView.currentTextFontSize = textFontSize
         nsView.currentTextFillColor = textFillColor
         nsView.currentTextOutlineColor = textOutlineColor

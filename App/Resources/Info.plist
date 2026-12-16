@@ -3,9 +3,9 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleName</key>
-    <string>kaelShot</string>
+    <string>Kael Shot</string>
     <key>CFBundleDisplayName</key>
-    <string>kaelShot</string>
+    <string>Kael Shot</string>
     <key>CFBundleIdentifier</key>
     <string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
     <key>CFBundleVersion</key>
@@ -20,7 +20,7 @@
     <array>
         <dict>
             <key>CFBundleURLName</key>
-            <string>kaelShot Automation</string>
+            <string>Kael Shot Automation</string>
             <key>CFBundleURLSchemes</key>
             <array>
                 <string>kaelshot</string>
@@ -65,11 +65,11 @@
     <key>NSPrincipalClass</key>
     <string>NSApplication</string>
     <key>NSScreenCaptureUsageDescription</key>
-    <string>kaelShot needs screen recording permission to capture screenshots and record your screen.</string>
+    <string>Kael Shot needs screen recording permission to capture screenshots and record your screen.</string>
     <key>NSCameraUsageDescription</key>
-    <string>kaelShot needs camera access to show your webcam during screen recordings.</string>
+    <string>Kael Shot needs camera access to show your webcam during screen recordings.</string>
     <key>NSMicrophoneUsageDescription</key>
-    <string>kaelShot needs microphone access to record audio during screen recordings.</string>
+    <string>Kael Shot needs microphone access to record audio during screen recordings.</string>
     <key>CFBundleDevelopmentRegion</key>
     <string>en</string>
 </dict>

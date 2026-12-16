@@ -8,7 +8,7 @@ struct QuickAccessSettingsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
             Text("Quick Access")
-                .font(.system(size: 20, weight: .bold))
+                .font(.system(size: 22, weight: .bold))
 
             SettingGroup(title: "Position") {
                 SettingCard {

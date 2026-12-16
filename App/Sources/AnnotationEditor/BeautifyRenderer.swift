@@ -4,6 +4,8 @@ import CoreImage
 import SwiftUI
 
 enum BeautifyRenderer {
+    private static let sharedCIContext = CIContext(options: [.cacheIntermediates: false])
+
     static func render(image: CGImage, settings: BeautifySettings) -> CGImage? {
         guard settings.isEnabled else { return image }
 
@@ -119,8 +121,7 @@ enum BeautifyRenderer {
             ci = out
         }
 
-        let context = CIContext(options: nil)
         let target = CGRect(origin: .zero, size: targetSize)
-        return context.createCGImage(ci, from: target)
+        return sharedCIContext.createCGImage(ci, from: target)
     }
 }

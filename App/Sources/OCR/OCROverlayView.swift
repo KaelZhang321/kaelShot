@@ -5,13 +5,53 @@ import OCRKit
 struct OCROverlayView: View {
     let image: CGImage
     let regions: [TextRegion]
+    let onTranslate: ((String) -> Void)?
     let onClose: () -> Void
 
     @State private var selectedID: UUID?
     @State private var copiedID: UUID?
+    @State private var keepLineBreaks: Bool
+    @State private var convertChineseSymbols: Bool
+    @State private var removeSpaces = false
+
+    init(
+        image: CGImage,
+        regions: [TextRegion],
+        initialKeepLineBreaks: Bool = true,
+        initialConvertChineseSymbols: Bool = false,
+        onTranslate: ((String) -> Void)? = nil,
+        onClose: @escaping () -> Void
+    ) {
+        self.image = image
+        self.regions = regions
+        self.onTranslate = onTranslate
+        self.onClose = onClose
+        _keepLineBreaks = State(initialValue: initialKeepLineBreaks)
+        _convertChineseSymbols = State(initialValue: initialConvertChineseSymbols)
+    }
 
     private var imageSize: CGSize {
         CGSize(width: CGFloat(image.width), height: CGFloat(image.height))
+    }
+
+    private var formattedAllText: String {
+        OCRTextFormatter.join(
+            regions,
+            keepLineBreaks: keepLineBreaks,
+            convertChineseSymbols: convertChineseSymbols,
+            removeSpaces: removeSpaces
+        )
+    }
+
+    private func displayText(for region: TextRegion) -> String {
+        var text = region.text
+        if convertChineseSymbols {
+            text = OCRTextFormatter.convertChineseSymbolsToEnglish(text)
+        }
+        if removeSpaces {
+            text = OCRTextFormatter.removeSpaces(text)
+        }
+        return text
     }
 
     var body: some View {
@@ -91,7 +131,7 @@ struct OCROverlayView: View {
                 LazyVStack(spacing: 6) {
                     ForEach(regions) { region in
                         TextBlockView(
-                            region: region,
+                            text: displayText(for: region),
                             isSelected: selectedID == region.id,
                             isCopied: copiedID == region.id
                         )
@@ -104,7 +144,49 @@ struct OCROverlayView: View {
             Divider()
 
             HStack(spacing: 8) {
+                Toggle(isOn: $keepLineBreaks) {
+                    Text("Lines")
+                        .font(.system(size: 11))
+                }
+                .toggleStyle(.checkbox)
+                .controlSize(.small)
+                .help("Keep line breaks between recognized regions")
+
+                Toggle(isOn: $convertChineseSymbols) {
+                    Text("Half-Width")
+                        .font(.system(size: 11))
+                }
+                .toggleStyle(.checkbox)
+                .controlSize(.small)
+                .help("Convert full-width Chinese punctuation to half-width ASCII symbols")
+
+                Toggle(isOn: $removeSpaces) {
+                    Text("No Spaces")
+                        .font(.system(size: 11))
+                }
+                .toggleStyle(.checkbox)
+                .controlSize(.small)
+                .help("Remove horizontal spaces from recognized text")
+
                 Spacer()
+            }
+            .padding(.horizontal, 12)
+            .padding(.top, 8)
+
+            HStack(spacing: 8) {
+                if let onTranslate {
+                    Button {
+                        onTranslate(formattedAllText)
+                    } label: {
+                        Label("Translate", systemImage: "translate")
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .keyboardShortcut("t", modifiers: .command)
+                }
+
+                Spacer()
+
                 Button("Copy All") {
                     copyAll()
                 }
@@ -118,7 +200,7 @@ struct OCROverlayView: View {
     }
 
     private var totalChars: Int {
-        regions.reduce(0) { $0 + $1.text.count }
+        formattedAllText.count
     }
 
     // MARK: - Actions
@@ -127,7 +209,7 @@ struct OCROverlayView: View {
         selectedID = region.id
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
-        pasteboard.setString(region.text, forType: .string)
+        pasteboard.setString(displayText(for: region), forType: .string)
 
         copiedID = region.id
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
@@ -138,10 +220,9 @@ struct OCROverlayView: View {
     }
 
     private func copyAll() {
-        let allText = regions.map(\.text).joined(separator: "\n")
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
-        pasteboard.setString(allText, forType: .string)
+        pasteboard.setString(formattedAllText, forType: .string)
         onClose()
     }
 }
@@ -182,13 +263,13 @@ private struct RegionOverlay: View {
 // MARK: - Text Block
 
 private struct TextBlockView: View {
-    let region: TextRegion
+    let text: String
     let isSelected: Bool
     let isCopied: Bool
 
     var body: some View {
         HStack {
-            Text(region.text)
+            Text(text)
                 .font(.system(size: 13))
                 .lineLimit(nil)
                 .frame(maxWidth: .infinity, alignment: .leading)

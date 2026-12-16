@@ -22,8 +22,7 @@ Package.resolved
 # XcodeGen
 *.xcodeproj
 
-# Internal docs (not for public repo)
-docs/
+# Internal notes (not for public repo)
 AGENTS.md
 CLAUDE.md
 .impeccable.md
@@ -35,6 +34,5 @@ CLAUDE.md
 # Git worktrees
 .worktrees/
 
-# Local-only scripts (not shipped with the open-source repo)
-scripts/
+# Local-only caches
 .omx/

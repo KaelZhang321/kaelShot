@@ -1,6 +1,7 @@
 // App/Sources/History/HistoryItemView.swift
 import SwiftUI
 import HistoryKit
+import PluginKit
 import ShareKit
 
 struct HistoryItemView: View {
@@ -12,6 +13,7 @@ struct HistoryItemView: View {
     var onRemoveFromCollection: (() -> Void)? = nil
     var onMoveEarlier: (() -> Void)? = nil
     var onMoveLater: (() -> Void)? = nil
+    @Environment(\.locale) private var locale
     @State private var isHovered = false
     @State private var thumbnailImage: NSImage?
 
@@ -25,19 +27,28 @@ struct HistoryItemView: View {
 
     private var modeBadge: (String, Color) {
         switch entry.captureMode {
-        case .area: ("Area", .blue)
-        case .fullscreen: ("Full", .blue)
-        case .window: ("Window", .blue)
-        case .recording: ("Video", .red)
+        case .area: (String(localized: "Area"), .blue)
+        case .fullscreen: (String(localized: "Full"), .blue)
+        case .window: (String(localized: "Window"), .blue)
+        case .recording: (String(localized: "Video"), .red)
         case .gif: ("GIF", .orange)
         case .pdfPage: ("PDF", .purple)
         }
     }
 
-    private var timeString: String {
+    @MainActor
+    private static let relativeDateFormatter: RelativeDateTimeFormatter = {
         let formatter = RelativeDateTimeFormatter()
         formatter.unitsStyle = .abbreviated
-        return formatter.localizedString(for: entry.createdAt, relativeTo: Date())
+        return formatter
+    }()
+
+    private var timeString: String {
+        Self.relativeDateFormatter.localizedString(for: entry.createdAt, relativeTo: Date())
+    }
+
+    private var thumbnailLoadID: String {
+        "\(entry.id.uuidString)-\(entry.fileSize)-\(entry.imageWidth)x\(entry.imageHeight)"
     }
 
     private var dimensionString: String {
@@ -180,10 +191,15 @@ struct HistoryItemView: View {
         .scaleEffect(isHovered ? 1.02 : 1.0)
         .animation(.easeInOut(duration: 0.15), value: isHovered)
         .onHover { isHovered = $0 }
-        .onAppear { loadThumbnail() }
-        .onChange(of: entry.fileSize) { _, _ in loadThumbnail() }
-        .onChange(of: entry.imageWidth) { _, _ in loadThumbnail() }
-        .onChange(of: entry.imageHeight) { _, _ in loadThumbnail() }
+        .task(id: thumbnailLoadID) {
+            if let cached = coordinator.cachedThumbnail(for: entry) {
+                thumbnailImage = cached
+                return
+            }
+            let loaded = await coordinator.loadThumbnail(for: entry)
+            guard !Task.isCancelled else { return }
+            thumbnailImage = loaded
+        }
         .contextMenu { contextMenu }
         .sheet(isPresented: $showDeleteConfirm) {
             DeleteConfirmSheet(
@@ -411,6 +427,27 @@ struct HistoryItemView: View {
             }
         }
 
+        if isScreenshot {
+            let plugins = coordinator.enabledHistoryPlugins()
+            if plugins.count == 1, let plugin = plugins.first {
+                Button {
+                    coordinator.sendToPlugin(plugin, entry: entry)
+                } label: {
+                    Label(plugin.manifest.localizedName(for: locale), systemImage: plugin.manifest.effectiveIcon)
+                }
+            } else if plugins.count > 1 {
+                Menu("Send to Plugin") {
+                    ForEach(plugins) { plugin in
+                        Button {
+                            coordinator.sendToPlugin(plugin, entry: entry)
+                        } label: {
+                            Label(plugin.manifest.localizedName(for: locale), systemImage: plugin.manifest.effectiveIcon)
+                        }
+                    }
+                }
+            }
+        }
+
         Divider()
         Button("Show in Finder") { coordinator.showInFinder(entry) }
         Divider()
@@ -421,11 +458,6 @@ struct HistoryItemView: View {
                 showDeleteConfirm = true
             }
         }
-    }
-
-    private func loadThumbnail() {
-        guard let url = coordinator.thumbnailURL(for: entry) else { return }
-        thumbnailImage = NSImage(contentsOf: url)
     }
 }
 

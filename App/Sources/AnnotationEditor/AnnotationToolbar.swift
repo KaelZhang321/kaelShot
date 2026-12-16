@@ -14,6 +14,7 @@ struct AnnotationToolbar: View {
     @Binding var textOutlineEnabled: Bool
     @Binding var textStrokeEnabled: Bool
     @Binding var redactionMode: RedactionMode
+    @Binding var redactionShape: RedactionShape
     @Binding var showBeautifyPanel: Bool
     /// True when an inline text edit is active (either via the text tool or
     /// by double-clicking an existing TextObject in select mode). When set,
@@ -36,6 +37,9 @@ struct AnnotationToolbar: View {
     let isDragDisabled: Bool
     let onCancel: () -> Void
     let onCrop: () -> Void
+    var isSmartRedacting: Bool = false
+    var onSmartRedact: (() -> Void)? = nil
+    var onAI: (() -> Void)? = nil
     var presets: [AnnotationStylePreset] = []
     var onApplyPreset: (AnnotationStylePreset) -> Void = { _ in }
     var onSavePreset: () -> Void = {}
@@ -117,6 +121,7 @@ struct AnnotationToolbar: View {
 
             if currentTool == .pixelate && !isFontSizeMode {
                 AnnotationToolbarRedactionModeControl(selection: $redactionMode)
+                AnnotationToolbarRedactionShapeControl(selection: $redactionShape)
             }
 
             if currentTool == .arrow || currentTool == .line {
@@ -166,11 +171,30 @@ struct AnnotationToolbar: View {
             )
 
             AnnotationToolbarIconButton(
-                systemName: showBeautifyPanel ? "sparkles.rectangle.stack.fill" : "sparkles",
+                systemName: showBeautifyPanel ? "sparkles.rectangle.stack.fill" : "sparkles.rectangle.stack",
                 help: "Beautify",
                 isActive: showBeautifyPanel,
                 action: { showBeautifyPanel.toggle() }
             )
+
+            if let onSmartRedact {
+                AnnotationToolbarIconButton(
+                    systemName: isSmartRedacting ? "hourglass" : "shield.lefthalf.filled",
+                    help: "Smart Privacy Redact",
+                    isActive: isSmartRedacting,
+                    isEnabled: !isEditingText && !isSmartRedacting,
+                    action: onSmartRedact
+                )
+            }
+
+            if let onAI {
+                AnnotationToolbarIconButton(
+                    systemName: "sparkles",
+                    help: "AI Assistant",
+                    isEnabled: !isEditingText,
+                    action: onAI
+                )
+            }
         }
     }
 

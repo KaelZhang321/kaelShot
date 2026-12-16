@@ -22,6 +22,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private(set) var translationCoordinator: TranslationCoordinator?
     private(set) var historyCoordinator: HistoryCoordinator?
     private(set) var shareCoordinator: ShareCoordinator?
+    private(set) var pluginCoordinator: PluginCoordinator?
+    private(set) var aiCoordinator: AICoordinator?
+    private(set) var workflowCoordinator: WorkflowCoordinator?
     private(set) var colorPickerCoordinator: ColorPickerCoordinator?
     private var preferencesWindow: PreferencesWindow?
     private var dockPresenceController: DockPresenceController?
@@ -38,6 +41,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         Self.shared = self
+        AppAppearanceManager.apply(settings.appAppearance)
         NSAppleEventManager.shared().setEventHandler(
             self, andSelector: #selector(handleReopen(_:withReplyEvent:)),
             forEventClass: AEEventClass(kCoreEventClass), andEventID: AEEventID(kAEReopenApplication)
@@ -55,25 +59,58 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         translationCoordinator = TranslationCoordinator(settings: settings)
         historyCoordinator = HistoryCoordinator(settings: settings)
         shareCoordinator = makeShareCoordinator(settings: settings)
+        pluginCoordinator = PluginCoordinator()
+        aiCoordinator = AICoordinator(settings: settings)
+        aiCoordinator!.historyCoordinator = historyCoordinator
+        aiCoordinator!.pluginCoordinator = pluginCoordinator
+        workflowCoordinator = WorkflowCoordinator(settings: settings)
+        workflowCoordinator!.pluginCoordinator = pluginCoordinator
+        workflowCoordinator!.aiCoordinator = aiCoordinator
+        workflowCoordinator!.historyCoordinator = historyCoordinator
+        workflowCoordinator!.shareCoordinator = shareCoordinator
+        workflowCoordinator!.onTriggerWorkflowCapture = { [weak captureCoordinator] workflow in
+            captureCoordinator?.captureAreaForWorkflow(workflow)
+        }
+        workflowCoordinator!.registerShortcuts()
         colorPickerCoordinator = ColorPickerCoordinator(settings: settings)
         colorPickerCoordinator!.onPinPickedColor = { [weak captureCoordinator] in
             captureCoordinator?.pinFromClipboard()
         }
         captureCoordinator!.ocrCoordinator = ocrCoordinator
         captureCoordinator!.translationCoordinator = translationCoordinator
+        ocrCoordinator!.translationCoordinator = translationCoordinator
         captureCoordinator!.recordingCoordinator = recordingCoordinator
         captureCoordinator!.historyCoordinator = historyCoordinator
         captureCoordinator!.shareCoordinator = shareCoordinator
+        captureCoordinator!.pluginCoordinator = pluginCoordinator
+        captureCoordinator!.aiCoordinator = aiCoordinator
+        captureCoordinator!.workflowCoordinator = workflowCoordinator
         captureCoordinator!.colorPickerCoordinator = colorPickerCoordinator
         historyCoordinator!.shareCoordinator = shareCoordinator
+        historyCoordinator!.pluginCoordinator = pluginCoordinator
+        historyCoordinator!.onOpenAI = { [weak aiCoordinator] entry, image in
+            aiCoordinator?.open(
+                image: image,
+                sourceAppName: entry.sourceAppName,
+                historyEntryID: entry.id
+            )
+        }
         recordingCoordinator!.historyCoordinator = historyCoordinator
         historyCoordinator!.onEditRecording = { [weak recordingCoordinator] source in
             recordingCoordinator?.openEditor(for: source)
         }
         recordingCoordinator!.desktopIconsCover = desktopIconsCover
         recordingCoordinator!.recoverInterruptedRecording()
-        preferencesWindow = PreferencesWindow(settings: settings, permissionManager: permissionManager)
-        dockPresenceController = DockPresenceController()
+        preferencesWindow = PreferencesWindow(
+            settings: settings,
+            permissionManager: permissionManager,
+            pluginCoordinator: pluginCoordinator,
+            workflowCoordinator: workflowCoordinator,
+            historyCoordinator: historyCoordinator
+        )
+        dockPresenceController = DockPresenceController(alwaysShowInDock: { [weak settings] in
+            settings?.showDockIcon ?? false
+        })
         if settings.diagnosticLoggingEnabled {
             DiagnosticLogger.append(
                 "App launched version=\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "unknown") build=\(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "unknown")",
@@ -96,6 +133,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         performPendingImageFileOpen()
         performPendingPDFFileOpen()
         historyCoordinator?.runCleanup()
+
+        NotificationCenter.default.addObserver(
+            forName: .appAppearanceChanged,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                AppAppearanceManager.apply(self.settings.appAppearance)
+            }
+        }
 
         NotificationCenter.default.addObserver(
             forName: .openScreenshotSettings,
@@ -160,6 +208,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         KeyboardShortcuts.onKeyDown(for: .captureWindow) { [weak self] in
             self?.captureCoordinator?.captureWindow()
+        }
+        KeyboardShortcuts.onKeyDown(for: .captureWindowUnderCursor) { [weak self] in
+            self?.captureCoordinator?.captureWindowUnderCursor()
         }
         KeyboardShortcuts.onKeyDown(for: .captureText) { [weak self] in
             self?.ocrCoordinator?.startInstantOCR()
@@ -270,8 +321,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = String(localized: "Another app wants to control kaelShot")
-        alert.informativeText = String(localized: "It sent this command:\n\(url.absoluteString)\n\nAllow other apps to start captures and recordings with kaelShot? You can change this later in Settings → General.")
+        alert.messageText = String(localized: "Another app wants to control Kael Shot")
+        alert.informativeText = String(localized: "It sent this command:\n\(url.absoluteString)\n\nAllow other apps to start captures and recordings with Kael Shot? You can change this later in Settings → General.")
         alert.addButton(withTitle: String(localized: "Allow"))
         alert.addButton(withTitle: String(localized: "Don't Allow"))
         let allowed = alert.runModal() == .alertFirstButtonReturn
@@ -310,6 +361,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             captureCoordinator.captureFullscreen()
         case .captureWindow:
             captureCoordinator.captureWindow()
+        case .captureWindowUnderCursor:
+            captureCoordinator.markNextCaptureAsAutomated()
+            captureCoordinator.captureWindowUnderCursor()
         case .captureAllInOne:
             captureCoordinator.captureAllInOne()
         case .captureScrolling:
@@ -372,7 +426,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// may be hidden by the user or crowded out behind the notch. Handled as a
     /// raw Apple Event because SwiftUI never forwards
     /// `applicationShouldHandleReopen` to the adaptor delegate.
+    func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
+        menuBarController?.buildDockMenu()
+    }
+
     @objc private func handleReopen(_ event: NSAppleEventDescriptor, withReplyEvent reply: NSAppleEventDescriptor) {
+        menuBarController?.ensureStatusItemVisibleIfEnabled()
         showPreferences()
     }
 

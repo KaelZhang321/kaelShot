@@ -1,4 +1,5 @@
 import AppKit
+import SharedKit
 import XCTest
 @testable import kaelShot
 
@@ -69,6 +70,52 @@ final class DockPresenceControllerTests: XCTestCase {
         }
         XCTAssertFalse(DockPresenceController.shouldShowInDock(windows: [window, colorPanel]))
     }
+
+    func testAlwaysShowInDockKeepsRegularPolicyWithoutWindows() {
+        XCTAssertEqual(
+            DockPresenceController.policy(
+                windows: [],
+                appIsHidden: false,
+                current: .accessory,
+                activeSpace: .normal,
+                alwaysShowInDock: true
+            ),
+            .regular
+        )
+    }
+
+    func testMenuBarControllerCreatesVisibleStatusIconWithMenuAndDockMenu() throws {
+        let suiteName = "MenuBarControllerTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { UserDefaults.standard.removePersistentDomain(forName: suiteName) }
+        let settings = AppSettings(defaults: defaults)
+        let controller = MenuBarController(
+            settings: settings,
+            captureCoordinator: CaptureCoordinator(settings: settings),
+            recordingCoordinator: RecordingCoordinator(settings: settings),
+            ocrCoordinator: OCRCoordinator(settings: settings),
+            translationCoordinator: TranslationCoordinator(settings: settings),
+            historyCoordinator: HistoryCoordinator(settings: settings),
+            colorPickerCoordinator: ColorPickerCoordinator(settings: settings),
+            desktopIconsCover: DesktopIconsCover(),
+            onShowPreferences: {}
+        )
+        defer {
+            settings.showMenuBarIcon = false
+            NotificationCenter.default.post(name: .menuBarVisibilityChanged, object: nil)
+        }
+
+        let item = try XCTUnwrap(controller.activeStatusItem)
+        XCTAssertTrue(item.isVisible)
+        XCTAssertEqual(item.autosaveName, MenuBarController.statusItemAutosaveName)
+        XCTAssertNotNil(item.button?.image)
+        XCTAssertTrue(item.button?.image?.isTemplate == true)
+        XCTAssertGreaterThan(item.menu?.items.count ?? 0, 10)
+
+        let dockMenu = controller.buildDockMenu()
+        XCTAssertGreaterThan(dockMenu.items.count, 10)
+        XCTAssertFalse(dockMenu.items.contains { $0.title.contains("Quit") })
+    }
 }
 
 @MainActor
@@ -109,6 +156,26 @@ final class DockPresenceControllerIntegrationTests: XCTestCase {
 
         window.close()
         drainMainQueue()
+        XCTAssertEqual(NSApp.activationPolicy(), .accessory)
+    }
+
+    func testDockIconVisibilityToggleAppliesImmediately() {
+        let originalPolicy = NSApp.activationPolicy()
+        defer {
+            NSApp.setActivationPolicy(originalPolicy)
+            NSApp.activate(ignoringOtherApps: true)
+        }
+        NSApp.setActivationPolicy(.accessory)
+        var showInDock = false
+        let controller = DockPresenceController(alwaysShowInDock: { showInDock })
+        _ = controller
+
+        showInDock = true
+        NotificationCenter.default.post(name: .dockIconVisibilityChanged, object: nil)
+        XCTAssertEqual(NSApp.activationPolicy(), .regular)
+
+        showInDock = false
+        NotificationCenter.default.post(name: .dockIconVisibilityChanged, object: nil)
         XCTAssertEqual(NSApp.activationPolicy(), .accessory)
     }
 }

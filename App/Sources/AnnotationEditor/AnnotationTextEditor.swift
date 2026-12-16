@@ -144,6 +144,10 @@ final class AnnotationTextEditor: NSScrollView {
     }
 
     func focusTextView() {
+        if !NSApp.isActive {
+            NSApp.activate(ignoringOtherApps: true)
+        }
+        window?.makeKey()
         window?.makeFirstResponder(textView)
     }
 
@@ -189,6 +193,7 @@ final class AnnotationTextEditor: NSScrollView {
     }
 
     private func applyAttributes() {
+        textView.insertionPointColor = textColor
         textView.typingAttributes = attributes
         if let storage = textView.textStorage, storage.length > 0 {
             storage.setAttributes(attributes, range: NSRange(location: 0, length: storage.length))

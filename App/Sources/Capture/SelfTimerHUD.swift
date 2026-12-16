@@ -315,13 +315,9 @@ private struct SelfTimerHUDView: View {
 
     var body: some View {
         ZStack {
-            // Backdrop: rounded square with vibrancy + thin inner edge.
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .fill(.regularMaterial)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 22, style: .continuous)
-                        .stroke(Color.primary.opacity(0.08), lineWidth: 0.5)
-                )
+            // Backdrop: macOS 26/27 Liquid Glass rounded square.
+            Color.clear
+                .liquidGlassCard(cornerRadius: 24)
                 .shadow(color: Color.black.opacity(0.18), radius: 20, x: 0, y: 8)
 
             // Progress ring + digit.

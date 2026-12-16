@@ -50,12 +50,7 @@ struct TranslationResultView: View {
         }
         .frame(width: 420, height: height)
         .background(hiddenEscape)
-        .background(.ultraThinMaterial)
-        .clipShape(RoundedRectangle(cornerRadius: 14))
-        .overlay(
-            RoundedRectangle(cornerRadius: 14)
-                .stroke(Color.primary.opacity(0.08), lineWidth: 0.5)
-        )
+        .liquidGlassCard(cornerRadius: 18)
         .onAppear { startTranslation() }
         .onDisappear { providerTask?.cancel() }
         .translationTask(runConfig) { session in

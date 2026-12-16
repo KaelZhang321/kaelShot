@@ -1,0 +1,1134 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <script>
+    try {
+      document.querySelector('meta[name="color-scheme"]').content = localStorage.getItem("color-scheme") ?? "light dark";
+    } catch (_) {}
+  </script>
+  <title>Kael Shot v1.0 — 原生 macOS 智能截图、本地隐私打码 × AI 视觉助手与工作流工作台</title>
+  <meta name="description" content="Kael Shot 是一款开源原生 macOS（Swift 6）智能截图效率工作台：All-in-One 双工具栏与原位标注、Quick Access 单键浮层、本地 Vision 二维码/OCR/一键隐私打码、OpenAI 兼容 & Ollama 多模态 AI 截图助手、SQLite FTS5 全文搜图历史库、链式工作流与 PluginKit / Orca 插件生态。">
+  <meta property="og:title" content="Kael Shot v1.0 — 原生 macOS 智能截图 × 本地隐私打码 × AI 视觉助手">
+  <meta property="og:description" content="14 个纯 Swift 6 原生模块 · 本地一键隐私打码 · OpenAI 兼容 / Ollama 多模态 AI 问答 · SQLite FTS5 全文搜图 · 二维码 / OCR / 翻译 · 链式自动化工作流与 Orca 插件生态">
+  <meta property="og:image" content="https://kaelzhang321.github.io/kaelShot/screenshots/hero-banner.png">
+  <meta property="og:type" content="website">
+  <link rel="icon" type="image/png" href="assets/logo.png">
+  <style>
+    :root {
+      color-scheme: light dark;
+
+      &:has(> head > meta[name="color-scheme"][content="dark"]) {
+        color-scheme: dark;
+      }
+      &:has(> head > meta[name="color-scheme"][content="light"]) {
+        color-scheme: light;
+      }
+
+      /* Kael Shot Design System Tokens (Dark #111318 & Light #F7F8FA + Brand Indigo #6366F1) */
+      --bg: light-dark(#F7F8FA, #111318);
+      --elevated: light-dark(#F0F2F5, #17191F);
+      --card: light-dark(#FFFFFF, #1C1F27);
+      --inner: light-dark(#EEF0F5, #242833);
+      --border: light-dark(#E2E5EB, #343946);
+      --nav-bg: light-dark(rgba(247, 248, 250, 0.86), rgba(17, 19, 24, 0.84));
+      --text-1: light-dark(#20232B, #F3F4F6);
+      --text-2: light-dark(#525B6B, #A1A7B5);
+      --text-3: light-dark(#768092, #7A8294);
+      --accent: light-dark(#6366F1, #818CF8);
+      --accent-solid: #6366F1;
+      --accent-soft: light-dark(rgba(99, 102, 241, 0.10), rgba(129, 140, 248, 0.16));
+      --accent-border: light-dark(rgba(99, 102, 241, 0.30), rgba(129, 140, 248, 0.42));
+      --info: light-dark(#0284C7, #38BDF8);
+      --synced: light-dark(#15803D, #22C55E);
+      --warn: light-dark(#B45309, #F59E0B);
+      --danger: light-dark(#DC2626, #F87171);
+      --shadow: light-dark(0 14px 34px rgba(15, 23, 42, 0.07), 0 18px 46px rgba(0, 0, 0, 0.48));
+      --glow-a: light-dark(rgba(99, 102, 241, 0.10), rgba(99, 102, 241, 0.20));
+      --glow-b: light-dark(rgba(56, 189, 248, 0.08), rgba(56, 189, 248, 0.12));
+      --radius-lg: 20px;
+      --radius-md: 14px;
+      --max-w: 1180px;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", system-ui, sans-serif;
+      background:
+        radial-gradient(circle at 12% 0%, var(--glow-a), transparent 42%),
+        radial-gradient(circle at 88% 12%, var(--glow-b), transparent 38%),
+        var(--bg);
+      color: var(--text-1);
+      line-height: 1.6;
+      overflow-x: clip;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a { color: inherit; text-decoration: none; }
+    img { max-width: 100%; height: auto; display: block; }
+    code, pre {
+      font-family: "SF Mono", ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
+    }
+
+    .container {
+      width: min(var(--max-w), calc(100% - 32px));
+      margin-inline: auto;
+    }
+
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+    }
+
+    /* Non-color icon branching for 2-state theme toggle synced with <meta name="color-scheme"> */
+    .theme-icon-to-light { display: none; }
+    .theme-icon-to-dark { display: inline-flex; }
+    @media (prefers-color-scheme: dark) {
+      :root:not(:has(> head > meta[name="color-scheme"][content="light"])) .theme-icon-to-light { display: inline-flex; }
+      :root:not(:has(> head > meta[name="color-scheme"][content="light"])) .theme-icon-to-dark { display: none; }
+    }
+    :root:has(> head > meta[name="color-scheme"][content="dark"]) .theme-icon-to-light { display: inline-flex; }
+    :root:has(> head > meta[name="color-scheme"][content="dark"]) .theme-icon-to-dark { display: none; }
+
+    /* Sticky Navbar */
+    .navbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: var(--nav-bg);
+      backdrop-filter: blur(16px);
+      border-bottom: 1px solid var(--border);
+    }
+    .nav-inner {
+      height: 64px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 800;
+      font-size: 17px;
+      letter-spacing: -0.02em;
+    }
+    .brand-logo {
+      width: 34px;
+      height: 34px;
+      border-radius: 9px;
+      object-fit: cover;
+      box-shadow: 0 6px 18px rgba(99, 102, 241, 0.30);
+    }
+    .brand-ver {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      border: 1px solid var(--accent-border);
+      color: var(--accent);
+    }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 22px;
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--text-2);
+    }
+    .nav-links a:hover { color: var(--text-1); }
+    .nav-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .icon-btn {
+      width: 38px;
+      height: 38px;
+      border-radius: 11px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--text-1);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      font-size: 16px;
+      transition: border-color 0.2s, transform 0.15s;
+    }
+    .icon-btn:hover { border-color: var(--accent); transform: translateY(-1px); }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 10px 18px;
+      border-radius: 12px;
+      font-size: 14px;
+      font-weight: 700;
+      border: 1px solid transparent;
+      cursor: pointer;
+      transition: transform 0.16s, box-shadow 0.2s, border-color 0.2s;
+    }
+    .btn-primary {
+      background: linear-gradient(135deg, #6366F1, #8B5CF6);
+      color: #fff;
+      box-shadow: 0 10px 26px rgba(99, 102, 241, 0.34);
+    }
+    .btn-primary:hover { transform: translateY(-1px); box-shadow: 0 14px 32px rgba(99, 102, 241, 0.48); }
+    .btn-secondary {
+      background: var(--card);
+      color: var(--text-1);
+      border-color: var(--border);
+    }
+    .btn-secondary:hover { border-color: var(--accent); transform: translateY(-1px); }
+    .btn-sm { padding: 8px 14px; font-size: 13px; border-radius: 10px; }
+
+    /* Hero */
+    .hero {
+      padding: 64px 0 40px;
+      text-align: center;
+    }
+    .hero-eyebrow {
+      display: inline-flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      align-items: center;
+      gap: 6px;
+      max-width: 100%;
+      padding: 6px 14px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      border: 1px solid var(--accent-border);
+      color: var(--accent);
+      font-size: 12px;
+      font-weight: 700;
+      margin-bottom: 20px;
+    }
+    .hero h1 {
+      margin: 0 auto;
+      max-width: 840px;
+      font-size: clamp(32px, 5vw, 56px);
+      font-weight: 900;
+      line-height: 1.14;
+      letter-spacing: -0.03em;
+    }
+    .hero-gradient {
+      background: linear-gradient(135deg, var(--accent) 10%, var(--info) 95%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .hero-sub {
+      margin: 18px auto 0;
+      max-width: 740px;
+      font-size: clamp(15px, 1.8vw, 18px);
+      color: var(--text-2);
+    }
+    .hero-cta {
+      margin-top: 28px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 12px;
+    }
+    .metrics-strip {
+      margin: 34px auto 0;
+      max-width: 880px;
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+    }
+    .metric-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 14px 12px;
+    }
+    .metric-val {
+      font-size: 22px;
+      font-weight: 800;
+      color: var(--text-1);
+      letter-spacing: -0.02em;
+    }
+    .metric-label {
+      font-size: 12px;
+      color: var(--text-3);
+      margin-top: 2px;
+    }
+    .hero-visual {
+      margin-top: 38px;
+      border-radius: 24px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      box-shadow: var(--shadow);
+      background: #0E1016;
+    }
+
+    /* Sections */
+    section { padding: 64px 0; }
+    .sec-head {
+      max-width: 740px;
+      margin: 0 auto 36px;
+      text-align: center;
+    }
+    .sec-tag {
+      font-size: 12px;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--accent);
+      margin-bottom: 8px;
+    }
+    .sec-head h2 {
+      margin: 0;
+      font-size: clamp(24px, 3.2vw, 36px);
+      font-weight: 800;
+      letter-spacing: -0.02em;
+    }
+    .sec-head p {
+      margin: 10px 0 0;
+      color: var(--text-2);
+      font-size: 15px;
+    }
+
+    /* Bento Features */
+    .bento-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 16px;
+    }
+    .feature-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      box-shadow: var(--shadow);
+    }
+    .feature-icon {
+      width: 42px;
+      height: 42px;
+      border-radius: 12px;
+      background: var(--accent-soft);
+      border: 1px solid var(--accent-border);
+      display: grid;
+      place-items: center;
+      font-size: 20px;
+    }
+    .feature-card h3 {
+      margin: 2px 0 0;
+      font-size: 17px;
+      font-weight: 800;
+    }
+    .feature-card p {
+      margin: 0;
+      font-size: 14px;
+      color: var(--text-2);
+    }
+    .chip-row {
+      margin-top: auto;
+      padding-top: 6px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .chip {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: var(--inner);
+      border: 1px solid var(--border);
+      color: var(--text-2);
+    }
+
+    /* Screenshots Gallery (Desktop 16:10 landscape cards) */
+    .shots-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 20px;
+    }
+    .shot-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 14px;
+      text-align: left;
+      box-shadow: var(--shadow);
+      cursor: pointer;
+      transition: transform 0.2s, border-color 0.2s;
+      width: 100%;
+      color: inherit;
+      font: inherit;
+    }
+    .shot-card:hover {
+      transform: translateY(-4px);
+      border-color: var(--accent);
+    }
+    .shot-frame {
+      border-radius: 13px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      background: #111318;
+      aspect-ratio: 16 / 10;
+      margin-bottom: 12px;
+    }
+    .shot-frame img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    .shot-title {
+      font-size: 15px;
+      font-weight: 800;
+      margin-bottom: 4px;
+    }
+    .shot-desc {
+      font-size: 13px;
+      color: var(--text-2);
+    }
+
+    /* Architecture Layer Diagram */
+    .arch-wrap {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 26px;
+      box-shadow: var(--shadow);
+      display: grid;
+      gap: 14px;
+    }
+    .arch-layer {
+      background: var(--inner);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px 18px;
+    }
+    .arch-layer-title {
+      font-size: 12px;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      color: var(--accent);
+      margin-bottom: 10px;
+      text-transform: uppercase;
+    }
+    .arch-nodes {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
+      gap: 10px;
+    }
+    .arch-node {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      padding: 11px 13px;
+    }
+    .arch-node strong {
+      display: block;
+      font-size: 13px;
+      margin-bottom: 3px;
+    }
+    .arch-node span {
+      font-size: 12px;
+      color: var(--text-2);
+    }
+
+    /* Engineering Table */
+    .table-wrap {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      overflow-x: auto;
+      box-shadow: var(--shadow);
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 14px;
+      min-width: 640px;
+    }
+    th, td {
+      text-align: left;
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--border);
+    }
+    th {
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-3);
+      background: var(--inner);
+    }
+    tr:last-child td { border-bottom: none; }
+    .badge-ok {
+      display: inline-block;
+      padding: 3px 9px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 700;
+      background: light-dark(rgba(21, 128, 61, 0.12), rgba(34, 197, 94, 0.16));
+      color: var(--synced);
+    }
+
+    /* Quickstart Code & Setup */
+    .split-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+      gap: 18px;
+    }
+    .code-panel {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 22px;
+      box-shadow: var(--shadow);
+      min-width: 0;
+    }
+    .code-panel h3 { margin: 0 0 10px; font-size: 17px; }
+    pre {
+      margin: 12px 0 0;
+      padding: 14px 16px;
+      border-radius: 12px;
+      background: #0D1017;
+      color: #E2E8F0;
+      border: 1px solid #2A3040;
+      overflow-x: auto;
+      font-size: 13px;
+      line-height: 1.65;
+    }
+    .step-list {
+      margin: 12px 0 0;
+      padding-left: 18px;
+      color: var(--text-2);
+      font-size: 14px;
+      display: grid;
+      gap: 10px;
+    }
+
+    /* Native Light-Dismiss Lightbox Dialog */
+    dialog#shotDialog {
+      border: 1px solid var(--border);
+      border-radius: 22px;
+      background: var(--card);
+      color: var(--text-1);
+      padding: 18px;
+      max-width: min(92vw, 960px);
+      width: 100%;
+      box-shadow: 0 28px 80px rgba(0, 0, 0, 0.68);
+    }
+    dialog#shotDialog::backdrop {
+      background: rgba(5, 7, 12, 0.74);
+      backdrop-filter: blur(6px);
+    }
+    .dialog-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+    .dialog-head h3 { margin: 0; font-size: 16px; }
+    .dialog-img-wrap {
+      border-radius: 14px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      background: #111318;
+      max-height: 74vh;
+      display: flex;
+      justify-content: center;
+    }
+    .dialog-img-wrap img {
+      max-height: 74vh;
+      width: auto;
+      object-fit: contain;
+    }
+    .dialog-caption {
+      margin: 12px 0 0;
+      font-size: 13px;
+      color: var(--text-2);
+      text-align: center;
+    }
+
+    /* Footer */
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 38px 0 48px;
+      color: var(--text-3);
+      font-size: 13px;
+    }
+    .footer-inner {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 14px;
+    }
+    .footer-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 18px;
+      font-weight: 600;
+      color: var(--text-2);
+    }
+    .footer-links a:hover { color: var(--accent); }
+
+    /* Progressive-enhancement scroll reveal (compositor-only opacity + transform) */
+    @media (prefers-reduced-motion: no-preference) {
+      @supports ((animation-timeline: view()) and (animation-range: entry)) {
+        @keyframes card-reveal {
+          from {
+            opacity: 0;
+            transform: translateY(22px) scale(0.98);
+          }
+          to {
+            opacity: 1;
+            transform: translateY(0) scale(1);
+          }
+        }
+        .reveal {
+          animation: card-reveal auto linear backwards;
+          animation-timeline: view();
+          animation-range: entry 0% entry 36%;
+        }
+      }
+    }
+
+    @media (max-width: 960px) {
+      .nav-links { display: none; }
+      .bento-grid, .shots-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .split-grid { grid-template-columns: minmax(0, 1fr); }
+      .metrics-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 640px) {
+      .hero { padding-top: 36px; }
+      .bento-grid, .shots-grid, .split-grid { grid-template-columns: minmax(0, 1fr); }
+      .metric-val { font-size: 18px; }
+      .metric-label { font-size: 11px; }
+    }
+  </style>
+</head>
+<body>
+  <header class="navbar">
+    <div class="container nav-inner">
+      <a class="brand" href="#top">
+        <img class="brand-logo" src="assets/logo.png" alt="" width="34" height="34">
+        <span>Kael Shot</span>
+        <span class="brand-ver">v1.0</span>
+      </a>
+      <nav class="nav-links" aria-label="主导航">
+        <a href="#features">核心特性</a>
+        <a href="#screenshots">界面预览</a>
+        <a href="#architecture">模块化架构</a>
+        <a href="#engineering">工程亮点</a>
+        <a href="#quickstart">构建与插件</a>
+      </nav>
+      <div class="nav-actions">
+        <button id="themeToggle" class="icon-btn" type="button" title="切换浅色/深色主题">
+          <span class="theme-icon-to-light" aria-hidden="true">☀️</span>
+          <span class="theme-icon-to-dark" aria-hidden="true">🌙</span>
+          <span class="sr-only theme-icon-to-light">切换到浅色主题</span>
+          <span class="sr-only theme-icon-to-dark">切换到深色主题</span>
+        </button>
+        <a class="btn btn-primary btn-sm" href="https://github.com/KaelZhang321/kaelShot/releases/latest/download/Kael-Shot-1.0.0-arm64.dmg">
+          <span>⬇️ 下载 DMG</span>
+        </a>
+        <a class="btn btn-secondary btn-sm" href="https://github.com/KaelZhang321/kaelShot" target="_blank" rel="noopener noreferrer">
+          <span>GitHub</span>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- Hero Section -->
+    <section class="hero">
+      <div class="container">
+        <div class="hero-eyebrow">🐾 macOS 15.0 – 27+ · Swift 6 · SwiftUI &amp; AppKit · 14 Swift Packages · MIT License</div>
+        <h1>
+          不只是截图软件，<br>
+          <span class="hero-gradient">原生 macOS 智能信息处理工作台</span>
+        </h1>
+        <p class="hero-sub">
+          专为开发者、设计师与知识工作者打造的开源本地优先效率工具：按下快捷键后几秒钟内完成原位标注、本地 Vision 二维码/OCR/一键隐私打码、OpenAI 兼容 &amp; Ollama 多模态 AI 问答、SQLite FTS5 全文搜图，并一键投递到 Markdown、Webhook 或 Orca AI Agent。
+        </p>
+        <div class="hero-cta">
+          <a class="btn btn-primary" href="https://github.com/KaelZhang321/kaelShot/releases/latest/download/Kael-Shot-1.0.0-arm64.dmg">
+            ⬇️ 直接下载 DMG (v1.0.0 · Apple Silicon)
+          </a>
+          <a class="btn btn-secondary" href="https://github.com/KaelZhang321/kaelShot/releases/latest" target="_blank" rel="noopener noreferrer">
+            📦 Releases 与 SHA-256
+          </a>
+          <a class="btn btn-secondary" href="https://github.com/KaelZhang321/kaelShot" target="_blank" rel="noopener noreferrer">
+            ⭐ GitHub 源码
+          </a>
+        </div>
+
+        <div class="metrics-strip">
+          <div class="metric-card">
+            <div class="metric-val">14 Packages</div>
+            <div class="metric-label">纯 Swift 6 独立模块化架构</div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-val">100% 本地优先</div>
+            <div class="metric-label">Vision OCR / 二维码 / 隐私打码零上传</div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-val">FTS5 全文搜图</div>
+            <div class="metric-label">按图内文字、网页 URL、摘要与标签秒搜</div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-val">94 Test Files</div>
+            <div class="metric-label">覆盖隐私 / AI / FTS5 / 拼接 / 插件</div>
+          </div>
+        </div>
+
+        <div class="hero-visual">
+          <img
+            src="screenshots/hero-banner.png"
+            alt="Kael Shot v1.0 全能截图双工具栏、AI 视觉工作区与自动化工作流全景预览"
+            width="3040"
+            height="1400"
+            fetchpriority="high"
+          >
+        </div>
+      </div>
+    </section>
+
+    <!-- Features Bento Grid -->
+    <section id="features">
+      <div class="container">
+        <div class="sec-head">
+          <div class="sec-tag">Core Capabilities</div>
+          <h2>六大核心能力，打通「截图 → 理解 → 脱敏 → 归档 → 自动化」闭环</h2>
+          <p>坚持本地优先与零追踪原则：所有基础识别与隐私打码在端侧原生完成，云端 AI 仅按需显式触发并支持上传前自动脱敏。</p>
+        </div>
+
+        <div class="bento-grid">
+          <article class="feature-card reveal">
+            <div class="feature-icon" aria-hidden="true">🎯</div>
+            <h3>All-in-One 全能截图与双工具栏</h3>
+            <p>透明黑色遮罩 + 紫白双层高对比选区边框，支持自定义排序的底部高频功能栏与右侧矢量标注栏；拖拽选区时背景零抖动，且已绘直线、矩形、椭圆、文字标注随选区同步移动。</p>
+            <div class="chip-row">
+              <span class="chip">原位标注</span>
+              <span class="chip">ScrollSnap 长截图</span>
+              <span class="chip">自定义排序</span>
+              <span class="chip">11×11 取色器</span>
+            </div>
+          </article>
+
+          <article class="feature-card reveal">
+            <div class="feature-icon" aria-hidden="true">⚡</div>
+            <h3>Quick Access 浮层 &amp; 二维码秒解</h3>
+            <p>截图后即刻出现半透明玻璃浮层，支持拖拽直发外部应用、常驻锁定、全键盘单键速控（<code>C/S/E/T/R/B/A/P/D</code>），并内置 Apple Vision 本地二维码/条码自动识别与一键打开链接。</p>
+            <div class="chip-row">
+              <span class="chip">单键极速流</span>
+              <span class="chip">二维码解析</span>
+              <span class="chip">拖拽直发</span>
+              <span class="chip">悬浮贴图 Pin</span>
+            </div>
+          </article>
+
+          <article class="feature-card reveal">
+            <div class="feature-icon" aria-hidden="true">✨</div>
+            <h3>AI 截图助手（OpenAI 兼容 / Ollama）</h3>
+            <p>原生流式 SSE 多模态侧边工作区，兼容 OpenAI、OpenRouter、DeepSeek、通义、智谱与本地 Ollama；内置 7 大预设 + 自定义 Prompt 模板，支持导出 Markdown、写入历史摘要与一键发送到插件。</p>
+            <div class="chip-row">
+              <span class="chip">SSE 流式问答</span>
+              <span class="chip">自定义模板</span>
+              <span class="chip">Keychain 密钥</span>
+              <span class="chip">上传前打码</span>
+            </div>
+          </article>
+
+          <article class="feature-card reveal">
+            <div class="feature-icon" aria-hidden="true">🛡️</div>
+            <h3>100% 本地一键智能隐私打码</h3>
+            <p>基于 Apple Vision + 正则离线识别手机号、邮箱、身份证号、银行卡号、IPv4 / IPv6、API 密钥/JWT、人脸头像与用户自定义敏感词黑名单；生成的非破坏性打码图层可逐项微调或删除。</p>
+            <div class="chip-row">
+              <span class="chip">零云端上传</span>
+              <span class="chip">IPv4 / IPv6</span>
+              <span class="chip">API 密钥/JWT</span>
+              <span class="chip">自定义敏感词</span>
+            </div>
+          </article>
+
+          <article class="feature-card reveal">
+            <div class="feature-icon" aria-hidden="true">📚</div>
+            <h3>SQLite FTS5 截图信息库</h3>
+            <p>把截图从散落图片变成可检索知识库：自动记录浏览器来源网页 URL（Safari / Chrome / Arc / Edge / Brave），后台增量建立 OCR 全文索引，支持多标签、文件夹、回收站、批量插件、云端链接撤销与缩略图瘦身。</p>
+            <div class="chip-row">
+              <span class="chip">FTS5 全文检索</span>
+              <span class="chip">来源网页 URL</span>
+              <span class="chip">多标签筛选</span>
+              <span class="chip">缩略图瘦身</span>
+            </div>
+          </article>
+
+          <article class="feature-card reveal">
+            <div class="feature-icon" aria-hidden="true">🚀</div>
+            <h3>链式工作流 &amp; PluginKit / Orca 生态</h3>
+            <p>支持自由编排、排序与剪贴板试跑多步骤工作流（隐私打码 → OCR → AI 处理 → 追加写入 Obsidian Markdown → 飞书/钉钉 Webhook → Orca Agent），每条工作流可绑定独立全局快捷键或固定到截图栏。</p>
+            <div class="chip-row">
+              <span class="chip">追加 Markdown</span>
+              <span class="chip">Webhook 推送</span>
+              <span class="chip">独立快捷键</span>
+              <span class="chip">Orca 插件</span>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Interactive Screenshots -->
+    <section id="screenshots">
+      <div class="container">
+        <div class="sec-head">
+          <div class="sec-tag">Interface Gallery</div>
+          <h2>原生 macOS 视觉与交互预览</h2>
+          <p>点击任意界面卡片即可查看大图（支持点击遮罩或按 Esc 键轻关闭）。全套展示图均采用脱敏示例内容，零隐私泄露。</p>
+        </div>
+
+        <div class="shots-grid">
+          <button class="shot-card reveal" type="button"
+            data-src="screenshots/01-capture-hud.png"
+            data-title="1. All-in-One 全能截图与双工具栏"
+            data-desc="透明黑色遮罩与品牌紫/白双层选区边框，右侧矢量标注栏与可自定义排序的底部高频操作栏协同工作；所有已绘标注在拖拽选区时同步跟随移动。">
+            <div class="shot-frame">
+              <img src="screenshots/01-capture-hud.png" alt="All-in-One 全能截图与双工具栏" width="1920" height="1200" loading="lazy">
+            </div>
+            <div class="shot-title">1. All-in-One 双工具栏</div>
+            <div class="shot-desc">自定义排序底部栏 · 原位标注 · 标注随选区同步拖拽</div>
+          </button>
+
+          <button class="shot-card reveal" type="button"
+            data-src="screenshots/02-quick-access-qr.png"
+            data-title="2. Quick Access 浮层与二维码自动识别"
+            data-desc="截图后即刻显示玻璃拟态悬浮卡片，支持常驻锁定、拖拽到外部应用、9 个单键快捷键以及本地 Apple Vision 二维码/条码自动解析。">
+            <div class="shot-frame">
+              <img src="screenshots/02-quick-access-qr.png" alt="Quick Access 浮层与二维码自动识别" width="1920" height="1200" loading="lazy">
+            </div>
+            <div class="shot-title">2. Quick Access &amp; 二维码</div>
+            <div class="shot-desc">全键盘单键速控 · 拖拽直发 · 本地二维码解析</div>
+          </button>
+
+          <button class="shot-card reveal" type="button"
+            data-src="screenshots/03-ai-assistant.png"
+            data-title="3. AI 截图助手与多模态工作区"
+            data-desc="OpenAI 兼容协议 + 本地 Ollama，支持 7 大内置模板与用户自定义 Prompt CRUD、上传前自动本地隐私打码，以及每条回复一键导出 Markdown / 写入历史 / 发送到 Orca 插件。">
+            <div class="shot-frame">
+              <img src="screenshots/03-ai-assistant.png" alt="AI 截图助手与多模态工作区" width="1920" height="1200" loading="lazy">
+            </div>
+            <div class="shot-title">3. AI 截图助手工作区</div>
+            <div class="shot-desc">OpenAI 兼容 / Ollama · 自定义模板 · 一键发到插件</div>
+          </button>
+
+          <button class="shot-card reveal" type="button"
+            data-src="screenshots/04-privacy-redact.png"
+            data-title="4. 本地一键智能隐私打码"
+            data-desc="100% 端侧 Apple Vision 与正则检测：手机号、邮箱、身份证号、银行卡号、IPv4/IPv6、API 密钥/JWT、人脸头像与自定义敏感词黑名单，各类别可独立勾选。">
+            <div class="shot-frame">
+              <img src="screenshots/04-privacy-redact.png" alt="本地一键智能隐私打码" width="1920" height="1200" loading="lazy">
+            </div>
+            <div class="shot-title">4. 本地智能隐私打码</div>
+            <div class="shot-desc">8 类敏感信息按类开关 · 自定义敏感词 · 非破坏性图层</div>
+          </button>
+
+          <button class="shot-card reveal" type="button"
+            data-src="screenshots/05-history-fts5.png"
+            data-title="5. 截图信息库（SQLite FTS5 全文检索）"
+            data-desc="按图内 OCR 文字、浏览器来源 URL、AI 摘要、多标签与是否已标注筛选；支持批量移入文件夹、合并 PDF、运行插件及撤销云端分享链接。">
+            <div class="shot-frame">
+              <img src="screenshots/05-history-fts5.png" alt="截图信息库与 SQLite FTS5 全文检索" width="1920" height="1200" loading="lazy">
+            </div>
+            <div class="shot-title">5. FTS5 截图信息库</div>
+            <div class="shot-desc">图内全文搜图 · 来源网页 URL · 多标签与批量操作</div>
+          </button>
+
+          <button class="shot-card reveal" type="button"
+            data-src="screenshots/06-workflows-plugins.png"
+            data-title="6. 自动化工作流、Webhook 与存储治理"
+            data-desc="可视化编排与剪贴板试跑链式工作流（追加 Markdown、飞书/钉钉 Webhook、Orca 插件），配套历史 OCR 索引补建、按天数清理与原图瘦身。">
+            <div class="shot-frame">
+              <img src="screenshots/06-workflows-plugins.png" alt="自动化工作流、Webhook 与存储治理" width="1920" height="1200" loading="lazy">
+            </div>
+            <div class="shot-title">6. 自动化工作流 &amp; 治理</div>
+            <div class="shot-desc">独立快捷键 · Markdown / Webhook · 缩略图瘦身</div>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Architecture -->
+    <section id="architecture">
+      <div class="container">
+        <div class="sec-head">
+          <div class="sec-tag">Modular Swift 6 Architecture</div>
+          <h2>14 个独立 Swift Package · 423 个原生 Swift 源文件</h2>
+          <p>严格隔离采集、标注、端侧视觉、多模态 AI、历史存储与插件执行层，全链路 Swift 6 并发安全校验，启动轻量、响应迅捷。</p>
+        </div>
+
+        <div class="arch-wrap reveal">
+          <div class="arch-layer">
+            <div class="arch-layer-title">Presentation &amp; App Layer · SwiftUI + AppKit (App/Sources)</div>
+            <div class="arch-nodes">
+              <div class="arch-node"><strong>Capture &amp; QuickAccess</strong><span>全能双工具栏 HUD · 原位标注 · 单键浮层 · 二维码结果窗</span></div>
+              <div class="arch-node"><strong>AI &amp; Workflows</strong><span>多模态侧边工作区 · 链式工作流编辑器 · Orca 插件协同</span></div>
+              <div class="arch-node"><strong>History &amp; Preferences</strong><span>FTS5 信息库 · 12 语言实时切换 · 系统快捷键冲突检测</span></div>
+            </div>
+          </div>
+
+          <div class="arch-layer">
+            <div class="arch-layer-title">Capture, Annotation &amp; Recording Packages (5 Packages)</div>
+            <div class="arch-nodes">
+              <div class="arch-node"><strong>CaptureKit</strong><span>ScreenCaptureKit + ScrollSnap 三列重叠长截图拼接</span></div>
+              <div class="arch-node"><strong>AnnotationKit</strong><span>非破坏性矢量图层 · 马赛克/模糊 · Beautify GPU 渲染</span></div>
+              <div class="arch-node"><strong>RecordingKit &amp; CameraKit</strong><span>MP4/GIF 录制 · 系统音频+麦克风 · 4 形态摄像头 PiP</span></div>
+              <div class="arch-node"><strong>EditorKit · EffectsKit · ExportKit</strong><span>时间线裁剪 · 光标平滑 · 按键可视化 · 智能缩放导出</span></div>
+            </div>
+          </div>
+
+          <div class="arch-layer">
+            <div class="arch-layer-title">On-Device Vision &amp; Multi-Modal AI Packages (3 Packages)</div>
+            <div class="arch-nodes">
+              <div class="arch-node"><strong>OCRKit</strong><span>Apple Vision 离线 OCR · PrivacyDetector 隐私打码 · BarcodeDetector 二维码</span></div>
+              <div class="arch-node"><strong>AIKit</strong><span>OpenAI 兼容多模态 SSE 客户端 · 本地 Ollama · 自定义 Prompt 模板</span></div>
+              <div class="arch-node"><strong>TranslationKit</strong><span>Apple 原生翻译 &amp; OpenAI 兼容多引擎划词/截图翻译</span></div>
+            </div>
+          </div>
+
+          <div class="arch-layer">
+            <div class="arch-layer-title">Storage, Cloud &amp; Extensibility Packages (4 Packages)</div>
+            <div class="arch-nodes">
+              <div class="arch-node"><strong>HistoryKit (Schema v6)</strong><span>SQLite FTS5 全文检索 · 标签 · 来源 URL · 回收站 · 缩略图瘦身</span></div>
+              <div class="arch-node"><strong>PluginKit (Spec v1)</strong><span>executable / urlScheme / httpWebhook 三 runner · 滚动收件箱</span></div>
+              <div class="arch-node"><strong>ShareKit</strong><span>S3 / Cloudflare R2 / 腾讯云 COS / 阿里云 OSS 与链接撤销</span></div>
+              <div class="arch-node"><strong>SharedKit</strong><span>Keychain 密钥托管 · TCC 权限检查 · 工作流模型 · 自动化 URL</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Engineering Highlights Table -->
+    <section id="engineering">
+      <div class="container">
+        <div class="sec-head">
+          <div class="sec-tag">Engineering Details</div>
+          <h2>面向高频桌面效率的原生细节打磨</h2>
+          <p>从 Retina 零抖动选区、非破坏性图层同步到免重授权限的本地稳定签名，处处针对真实 macOS 痛点设计。</p>
+        </div>
+
+        <div class="table-wrap reveal">
+          <table>
+            <thead>
+              <tr>
+                <th>工程维度</th>
+                <th>核心实现方案</th>
+                <th>体验收益</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>零抖动选区与标注跟随</strong></td>
+                <td>透明点击测试画布 + 选区纯平移 <code>objectOffset = .zero</code> 坐标同步 + <code>acceptsFirstMouse</code></td>
+                <td><span class="badge-ok">移动选区画面零形变</span></td>
+              </tr>
+              <tr>
+                <td><strong>端侧隐私防线</strong></td>
+                <td>Apple Vision 文本/人脸检测 + IPv4/IPv6/API Key/自定义敏感词正则，上传 AI 前强制本地脱敏</td>
+                <td><span class="badge-ok">敏感信息零明文外泄</span></td>
+              </tr>
+              <tr>
+                <td><strong>ScrollSnap 混合长截图</strong></td>
+                <td>Vision 配准 + 三列粗到细像素重叠校验 + 向上回滚防重复 + 懒加载底边刷新补帧</td>
+                <td><span class="badge-ok">固定顶栏/长网页精准拼接</span></td>
+              </tr>
+              <tr>
+                <td><strong>FTS5 信息库与治理</strong></td>
+                <td>SQLite FTS5 索引 OCR/URL/摘要 + AppleScript 无侵入读取浏览器 URL + 一键缩略图瘦身</td>
+                <td><span class="badge-ok">海量截图毫秒级检索</span></td>
+              </tr>
+              <tr>
+                <td><strong>免反复授权签名脚本</strong></td>
+                <td>内置 <code>setup-local-signing.sh</code> 创建持久自签名身份，固定 CDHash 绑定 TCC 权限</td>
+                <td><span class="badge-ok">自编译更新无需重开录屏权限</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Quickstart & Plugin Setup -->
+    <section id="quickstart">
+      <div class="container">
+        <div class="sec-head">
+          <div class="sec-tag">Build, Sign &amp; Extend</div>
+          <h2>本地一键打包与 Orca 插件生态</h2>
+          <p>源码完全透明，不包含任何内置 API Key、证书或遥测脚本。克隆仓库后 3 条命令即可完成稳定签名与 DMG 打包。</p>
+        </div>
+
+        <div class="split-grid">
+          <div class="code-panel reveal">
+            <h3>🛠️ 本地稳定签名与 Release 打包</h3>
+            <p style="margin:0;font-size:14px;color:var(--text-2);">需要 macOS 15.0+、Xcode 16+（Swift 6）与 <code>brew install xcodegen</code>。</p>
+            <pre><code>git clone https://github.com/KaelZhang321/kaelShot.git
+cd kaelShot
+
+# 仅需执行一次：安装本地稳定证书，避免更新后重复授予屏幕录制权限
+./scripts/setup-local-signing.sh
+
+# 一键构建 Release、稳定签名并生成 DMG / ZIP 与 SHA-256
+./scripts/package.sh</code></pre>
+          </div>
+
+          <div class="code-panel reveal">
+            <h3>🧩 官方插件 &amp; 自动化集成</h3>
+            <ol class="step-list">
+              <li><strong>官方 Orca AI Agent 插件</strong>：进入「设置 → 插件」一键安装 <a href="https://github.com/KaelZhang321/kaelshot-plugin-orca" target="_blank" rel="noopener noreferrer" style="color:var(--accent);text-decoration:underline;">kaelshot-plugin-orca</a>，截图或 AI 回复可直连 Claude / Codex / Antigravity。</li>
+              <li><strong>自动化 URL 协议</strong>：在设置开启后可通过 Raycast / Alfred / Shortcuts 调用 <code>kaelshot://grab/all-in-one</code>、<code>kaelshot://grab/ocr</code>、<code>kaelshot://grab/history</code> 等 20+ 指令。</li>
+              <li><strong>首次下载 DMG 提示</strong>：开源分发版使用本地自签名证书，若首次打开遇 macOS Gatekeeper 拦截，在终端执行 <code>xattr -cr "/Applications/Kael Shot.app"</code> 即可正常运行。</li>
+            </ol>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Support & Sponsor -->
+    <section id="support" style="padding-top: 24px;">
+      <div class="container">
+        <div class="code-panel reveal" style="text-align: center; padding: 32px 24px;">
+          <div class="sec-tag" style="margin-bottom: 10px;">Support Open Source</div>
+          <h2 style="margin: 0 0 10px; font-size: clamp(22px, 3vw, 28px);">MIT 永久免费开源 · 零广告零付费墙</h2>
+          <p style="margin: 0 auto 22px; max-width: 640px; font-size: 14px; color: var(--text-2);">
+            Kael Shot 遵循 MIT 协议完全开源，没有任何订阅墙、账号强制登录或统计埋点。如果它显著提升了你的 macOS 日常截图与 AI 工作流效率，欢迎点亮 GitHub Star，或在爱发电（支持微信 / 支付宝）请作者喝杯咖啡！
+          </p>
+          <div style="display: flex; flex-wrap: wrap; justify-content: center; gap: 12px;">
+            <a class="btn btn-primary" href="https://ifdian.net/a/kaelzhang" target="_blank" rel="noopener noreferrer">
+              ❤️ 爱发电支持作者
+            </a>
+            <a class="btn btn-secondary" href="https://github.com/KaelZhang321/kaelShot" target="_blank" rel="noopener noreferrer">
+              ⭐ 前往 GitHub 点亮 Star
+            </a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container footer-inner">
+      <div>
+        <strong>Kael Shot</strong> · MIT License 开源发布 · 原生 Swift 6 macOS 智能截图与工作流工作台。
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/KaelZhang321/kaelShot/releases/latest" target="_blank" rel="noopener noreferrer">下载 DMG (Releases)</a>
+        <a href="https://ifdian.net/a/kaelzhang" target="_blank" rel="noopener noreferrer">❤️ 赞助支持</a>
+        <a href="https://github.com/KaelZhang321/kaelShot" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="https://github.com/KaelZhang321/kaelshot-plugin-orca" target="_blank" rel="noopener noreferrer">Orca 官方插件</a>
+        <a href="https://github.com/KaelZhang321/kaelShot/blob/main/THIRD_PARTY_NOTICES.md" target="_blank" rel="noopener noreferrer">开源致谢</a>
+        <a href="https://github.com/KaelZhang321/kaelShot/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MIT License</a>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Native light-dismiss modal dialog for full-size screenshot preview -->
+  <dialog id="shotDialog" closedby="any" aria-labelledby="shotTitle">
+    <div class="dialog-head">
+      <h3 id="shotTitle">界面预览</h3>
+      <form method="dialog">
+        <button class="icon-btn" type="submit" aria-label="关闭预览">✕</button>
+      </form>
+    </div>
+    <div class="dialog-img-wrap">
+      <img id="shotPreviewImg" src="screenshots/01-capture-hud.png" alt="界面大图预览" width="1920" height="1200" fetchpriority="low">
+    </div>
+    <p id="shotCaption" class="dialog-caption"></p>
+  </dialog>
+
+  <script>
+    // 1. Two-state dark/light theme toggle following modern color-scheme <meta> pattern
+    (() => {
+      const meta = document.querySelector('meta[name="color-scheme"]');
+      const toggle = document.getElementById('themeToggle');
+      const mql = window.matchMedia('(prefers-color-scheme: dark)');
+
+      const getStored = () => {
+        try { return localStorage.getItem('color-scheme'); } catch (_) { return null; }
+      };
+      const getSystem = () => (mql.matches ? 'dark' : 'light');
+
+      toggle?.addEventListener('click', () => {
+        const current = getStored() || getSystem();
+        const target = current === 'dark' ? 'light' : 'dark';
+        const sys = getSystem();
+        try {
+          if (target === sys) {
+            localStorage.removeItem('color-scheme');
+            meta.content = 'light dark';
+          } else {
+            localStorage.setItem('color-scheme', target);
+            meta.content = target;
+          }
+        } catch (_) {
+          meta.content = target;
+        }
+      });
+
+      window.addEventListener('storage', (e) => {
+        if (e.key === 'color-scheme') {
+          meta.content = e.newValue ?? 'light dark';
+        }
+      });
+    })();
+
+    // 2. Native <dialog closedby="any"> lightbox with mandatory Safari fallback
+    (() => {
+      const dialog = document.getElementById('shotDialog');
+      const titleEl = document.getElementById('shotTitle');
+      const imgEl = document.getElementById('shotPreviewImg');
+      const capEl = document.getElementById('shotCaption');
+
+      document.querySelectorAll('.shot-card').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          titleEl.textContent = btn.dataset.title || '界面预览';
+          imgEl.src = btn.dataset.src;
+          imgEl.alt = btn.dataset.title || '界面预览';
+          capEl.textContent = btn.dataset.desc || '';
+          dialog.showModal();
+        });
+      });
+
+      if (!('closedBy' in HTMLDialogElement.prototype)) {
+        dialog.addEventListener('click', (event) => {
+          if (event.target !== dialog) return;
+          const rect = dialog.getBoundingClientRect();
+          const inBox = (
+            rect.top <= event.clientY &&
+            event.clientY <= rect.top + rect.height &&
+            rect.left <= event.clientX &&
+            event.clientX <= rect.left + rect.width
+          );
+          if (!inBox) dialog.close();
+        });
+      }
+    })();
+  </script>
+</body>
+</html>

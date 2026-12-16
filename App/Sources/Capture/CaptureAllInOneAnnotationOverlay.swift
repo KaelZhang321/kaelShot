@@ -2,6 +2,7 @@ import AppKit
 import AnnotationKit
 import CaptureKit
 import OCRKit
+import SharedKit
 import SwiftUI
 
 @MainActor
@@ -12,8 +13,59 @@ final class CaptureAllInOneAnnotationOverlay {
     private var session: AllInOneAnnotationSession?
     private var currentSelectionRect: CGRect?
 
+    /// Fired whenever the user switches annotation tools (e.g. to/from Select)
+    /// so the selection overlay can update cursor & body-move pass-through immediately.
+    var onToolChanged: (() -> Void)?
+
     init(screen: NSScreen) {
         self.screen = screen
+    }
+
+    var isSelectToolActive: Bool {
+        session?.currentTool == .select && session?.isEditingText != true
+    }
+
+    var hasSelectedAnnotationObject: Bool {
+        session?.document.selectedObject != nil
+    }
+
+    var hasAnnotations: Bool {
+        !(session?.document.objects.isEmpty ?? true)
+    }
+
+    /// Returns `true` when the user is in the Select (pointer) tool and the
+    /// cursor is over empty canvas inside the selection (not over an existing
+    /// annotation object or its resize handles), allowing them to drag/move the
+    /// screenshot selection box directly.
+    func allowsSelectionBodyMove(atScreenLocalPoint point: CGPoint) -> Bool {
+        guard let session,
+              let rect = currentSelectionRect,
+              session.currentTool == .select,
+              !session.isEditingText else {
+            return false
+        }
+
+        // Convert screen-local bottom-left points to image-space top-left pixels.
+        // `displayScale` is points-per-pixel (e.g. 0.5 on 2× Retina), so divide by it.
+        let zoom = max(0.01, session.displayScale)
+        let localX = point.x - rect.minX
+        let localYFromTop = rect.maxY - point.y
+        let imagePoint = CGPoint(x: localX / zoom, y: localYFromTop / zoom)
+        let hitThreshold = max(10, 10 / zoom)
+
+        if session.document.objectAt(point: imagePoint, threshold: hitThreshold) != nil {
+            return false
+        }
+
+        // Keep clicks near any currently selected object's resize handles on the canvas
+        if let selected = session.document.selectedObject {
+            let handleMargin = 16 / zoom
+            if selected.bounds.insetBy(dx: -handleMargin, dy: -handleMargin).contains(imagePoint) {
+                return false
+            }
+        }
+
+        return true
     }
 
     func show(sourceImage: CGImage, selectionRect: CGRect, avoidingFrame: CGRect?) {
@@ -21,13 +73,24 @@ final class CaptureAllInOneAnnotationOverlay {
             sourceImage: sourceImage,
             displayScale: displayScale(for: sourceImage, selectionRect: selectionRect)
         )
+        session.displayScreen = screen
         session.onRequestCanvasFocus = { [weak self] in
             self?.focusCanvas()
         }
+        session.onRequestToolbarFocus = { [weak self] in
+            self?.focusToolbar()
+        }
+        session.onToolChanged = { [weak self] in
+            self?.onToolChanged?()
+        }
         session.onRequestToolbarLayout = { [weak self] in
-            self?.repositionToolbar(selectionRect: selectionRect, avoidingFrame: avoidingFrame, animated: true)
+            DispatchQueue.main.async {
+                guard let self, let rect = self.currentSelectionRect else { return }
+                self.repositionToolbar(selectionRect: rect, avoidingFrame: avoidingFrame, animated: false)
+            }
         }
         session.availableWidth = selectionRect.width
+        session.availableHeight = selectionRect.height
         self.session = session
         currentSelectionRect = selectionRect
 
@@ -42,40 +105,64 @@ final class CaptureAllInOneAnnotationOverlay {
                 sourceImage: sourceImage,
                 displayScale: displayScale(for: sourceImage, selectionRect: selectionRect)
             )
+            newSession.displayScreen = screen
             newSession.onRequestCanvasFocus = { [weak self] in
                 self?.focusCanvas()
             }
+            newSession.onRequestToolbarFocus = { [weak self] in
+                self?.focusToolbar()
+            }
+            newSession.onToolChanged = { [weak self] in
+                self?.onToolChanged?()
+            }
             newSession.onRequestToolbarLayout = { [weak self] in
-                self?.repositionToolbar(selectionRect: selectionRect, avoidingFrame: avoidingFrame, animated: true)
+                DispatchQueue.main.async {
+                    guard let self, let rect = self.currentSelectionRect else { return }
+                    self.repositionToolbar(selectionRect: rect, avoidingFrame: avoidingFrame, animated: false)
+                }
             }
             session = newSession
         }
 
         guard let session else { return }
+        let isPureMove = previousSelectionRect.map {
+            abs($0.width - selectionRect.width) < 0.5 && abs($0.height - selectionRect.height) < 0.5
+        } ?? false
         let objectOffset = objectOffset(
             from: previousSelectionRect,
             to: selectionRect,
             sourceImage: session.sourceImage
         )
-        session.replaceSourceImage(
-            sourceImage,
-            displayScale: displayScale(for: sourceImage, selectionRect: selectionRect),
-            objectOffset: objectOffset
-        )
+        let hasPixelateObjects = session.document.objects.contains { $0 is PixelateObject }
+        if !isLive || !isPureMove || hasPixelateObjects {
+            session.replaceSourceImage(
+                sourceImage,
+                displayScale: displayScale(for: sourceImage, selectionRect: selectionRect),
+                objectOffset: objectOffset
+            )
+        }
         let wasCompact = session.usesCompactToolbar
         session.availableWidth = selectionRect.width
+        session.availableHeight = selectionRect.height
         if wasCompact != session.usesCompactToolbar {
             session.showsOverflow = false
         }
         session.onRequestToolbarLayout = { [weak self] in
-            self?.repositionToolbar(selectionRect: selectionRect, avoidingFrame: avoidingFrame, animated: true)
+            DispatchQueue.main.async {
+                guard let self, let rect = self.currentSelectionRect else { return }
+                self.repositionToolbar(selectionRect: rect, avoidingFrame: avoidingFrame, animated: false)
+            }
         }
-        canvasWindow?.setFrame(canvasFrame(for: selectionRect), display: true)
-        toolbarWindow?.setFrame(toolbarFrame(for: selectionRect, avoidingFrame: avoidingFrame), display: !isLive)
         currentSelectionRect = selectionRect
+        canvasWindow?.setFrame(
+            canvasFrame(for: selectionRect),
+            display: !isLive || !isPureMove || hasPixelateObjects
+        )
+        repositionToolbar(selectionRect: selectionRect, avoidingFrame: avoidingFrame, animated: false)
     }
 
     func close() {
+        FloatingTooltipController.shared.hide()
         toolbarWindow?.close()
         toolbarWindow = nil
         canvasWindow?.close()
@@ -124,17 +211,36 @@ final class CaptureAllInOneAnnotationOverlay {
         panel.acceptsMouseMovedEvents = true
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
 
-        panel.contentView = AllInOneCanvasHostingView(rootView: AllInOneAnnotationCanvasView(
+        let hosting = AllInOneCanvasHostingView(rootView: AllInOneAnnotationCanvasView(
             session: session
         ))
+        hosting.wantsLayer = true
+        hosting.layer?.backgroundColor = NSColor.clear.cgColor
+        panel.contentView = hosting
         canvasWindow = panel
         panel.orderFrontRegardless()
         panel.makeKey()
     }
 
     private func showToolbar(session: AllInOneAnnotationSession, selectionRect: CGRect, avoidingFrame: CGRect?) {
+        let hostingView = AllInOneAnnotationToolbarHostingView(
+            rootView: AllInOneAnnotationToolbarView(session: session)
+                .environment(\.locale, AppSettings().appLanguage.locale)
+        )
+        hostingView.wantsLayer = true
+        hostingView.layer?.backgroundColor = NSColor.clear.cgColor
+        hostingView.layer?.cornerRadius = AnnotationToolbarChrome.toolbarCornerRadius
+        hostingView.layer?.cornerCurve = .continuous
+        hostingView.layer?.masksToBounds = true
+        hostingView.layoutSubtreeIfNeeded()
+
+        let initialFrame = toolbarFrame(
+            for: selectionRect,
+            avoidingFrame: avoidingFrame,
+            measuredSize: hostingView.fittingSize
+        )
         let panel = AllInOneAnnotationPanel(
-            contentRect: toolbarFrame(for: selectionRect, avoidingFrame: avoidingFrame),
+            contentRect: initialFrame,
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
@@ -144,27 +250,25 @@ final class CaptureAllInOneAnnotationOverlay {
         panel.backgroundColor = .clear
         panel.hasShadow = true
         panel.hidesOnDeactivate = false
+        panel.isReleasedWhenClosed = false
         panel.acceptsMouseMovedEvents = true
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
-
-        let hostingView = AllInOneAnnotationToolbarHostingView(rootView: AllInOneAnnotationToolbarView(session: session))
-        hostingView.wantsLayer = true
-        hostingView.layer?.backgroundColor = NSColor.clear.cgColor
-        hostingView.layer?.cornerRadius = 16
-        hostingView.layer?.cornerCurve = .continuous
-        hostingView.layer?.masksToBounds = true
         panel.contentView = hostingView
+
         toolbarWindow = panel
         panel.orderFrontRegardless()
     }
 
     func repositionToolbar(selectionRect: CGRect, avoidingFrame: CGRect?, animated: Bool) {
-        let frame = toolbarFrame(for: selectionRect, avoidingFrame: avoidingFrame)
-        if animated {
-            toolbarWindow?.setFrame(frame, display: true, animate: true)
-        } else {
-            toolbarWindow?.setFrame(frame, display: true)
-        }
+        guard let toolbarWindow else { return }
+        toolbarWindow.contentView?.layoutSubtreeIfNeeded()
+        let measured = toolbarWindow.contentView?.fittingSize
+        let frame = toolbarFrame(
+            for: selectionRect,
+            avoidingFrame: avoidingFrame,
+            measuredSize: measured
+        )
+        toolbarWindow.setFrame(frame, display: true)
     }
 
     private func focusCanvas() {
@@ -173,6 +277,14 @@ final class CaptureAllInOneAnnotationOverlay {
         if let canvas = canvasWindow.contentView?.firstSubview(of: AnnotationCanvasNSView.self) {
             canvasWindow.makeFirstResponder(canvas)
         }
+    }
+
+    private func focusToolbar() {
+        guard let toolbarWindow else { return }
+        if !NSApp.isActive {
+            NSApp.activate(ignoringOtherApps: true)
+        }
+        toolbarWindow.makeKey()
     }
 
     private func canvasFrame(for selectionRect: CGRect) -> CGRect {
@@ -186,7 +298,11 @@ final class CaptureAllInOneAnnotationOverlay {
         )
     }
 
-    private func toolbarFrame(for selectionRect: CGRect, avoidingFrame: CGRect?) -> CGRect {
+    private func toolbarFrame(
+        for selectionRect: CGRect,
+        avoidingFrame: CGRect?,
+        measuredSize: CGSize? = nil
+    ) -> CGRect {
         let margin: CGFloat = 12
         let gap: CGFloat = 10
         let globalRect = CGRect(
@@ -195,91 +311,67 @@ final class CaptureAllInOneAnnotationOverlay {
             width: selectionRect.width,
             height: selectionRect.height
         )
-        let session = session
-        let density = session?.toolbarDensity ?? CaptureChromeLayout.annotationDensity(for: globalRect.width)
-        let usesCompact = density != .regular
-        let usesMini = density == .mini
-        let showsOverflow = session?.showsOverflow ?? false
-        let height = CaptureChromeLayout.annotationToolbarHeight(
-            density: density,
-            showsOverflow: showsOverflow
-        )
+
+        let maxHeight = screen.visibleFrame.height - margin * 2
         let width: CGFloat
-        let maxToolbarWidth = screen.visibleFrame.width - margin * 2
-        if usesCompact {
-            if usesMini && !showsOverflow {
-                width = min(300, maxToolbarWidth)
-            } else if showsOverflow {
-                width = min(840, maxToolbarWidth)
-            } else {
-                width = min(max(480, globalRect.width), min(840, maxToolbarWidth))
-            }
+        let height: CGFloat
+        if let measuredSize, measuredSize.width > 20, measuredSize.height > 20 {
+            width = ceil(measuredSize.width)
+            height = min(ceil(measuredSize.height), maxHeight)
         } else {
-            width = min(max(1_000, globalRect.width), min(1_000, maxToolbarWidth))
-        }
-
-        func clampedX(width: CGFloat) -> CGFloat {
-            let minX = screen.visibleFrame.minX + margin
-            let maxX = screen.visibleFrame.maxX - width - margin
-            return min(max(globalRect.midX - width / 2, minX), maxX)
-        }
-
-        let belowY = globalRect.minY - height - gap
-        let aboveY = globalRect.maxY + gap
-
-        var candidates: [CGRect] = []
-        if belowY >= screen.visibleFrame.minY + margin {
-            candidates.append(CGRect(x: clampedX(width: width), y: belowY, width: width, height: height))
-        }
-        if aboveY + height <= screen.visibleFrame.maxY - margin {
-            candidates.append(CGRect(x: clampedX(width: width), y: aboveY, width: width, height: height))
-        }
-        candidates.append(CGRect(
-            x: clampedX(width: width),
-            y: max(screen.visibleFrame.minY + margin, min(globalRect.minY + margin, screen.visibleFrame.maxY - height - margin)),
-            width: width,
-            height: height
-        ))
-
-        guard let avoidingFrame else {
-            return candidates[0]
-        }
-
-        let inflatedAvoidance = avoidingFrame.insetBy(dx: -8, dy: -8)
-        for candidate in candidates {
-            let adjusted = toolbarFrame(candidate, avoiding: inflatedAvoidance, margin: margin, gap: gap)
-            if !adjusted.intersects(inflatedAvoidance) {
-                return adjusted
-            }
-        }
-
-        return toolbarFrame(candidates[0], avoiding: inflatedAvoidance, margin: margin, gap: gap)
-    }
-
-    private func toolbarFrame(_ frame: CGRect, avoiding avoidance: CGRect, margin: CGFloat, gap: CGFloat) -> CGRect {
-        guard frame.maxY > avoidance.minY && frame.minY < avoidance.maxY else {
-            return frame
+            width = 48
+            let showsAllTools = (session?.showsOverflow ?? false) || globalRect.height >= 460
+            let toolCount = showsAllTools ? AnnotationTool.allCases.count : 7
+            let showsExpandToggle = globalRect.height < 460
+            let rowsCount = toolCount + (showsExpandToggle ? 1 : 0) + 1 + 2
+            let fallbackHeight = 16 + CGFloat(rowsCount) * 32 + CGFloat(max(0, rowsCount - 1)) * 3 + 26
+            height = min(fallbackHeight, maxHeight)
         }
 
         let visible = screen.visibleFrame
-        let leftWidth = avoidance.minX - gap - (visible.minX + margin)
-        let rightWidth = (visible.maxX - margin) - (avoidance.maxX + gap)
-
-        if frame.midX <= avoidance.midX, leftWidth >= frame.width {
-            return CGRect(x: avoidance.minX - gap - frame.width, y: frame.minY, width: frame.width, height: frame.height)
-        }
-        if rightWidth >= frame.width {
-            return CGRect(x: avoidance.maxX + gap, y: frame.minY, width: frame.width, height: frame.height)
-        }
-        if leftWidth >= frame.width {
-            return CGRect(x: avoidance.minX - gap - frame.width, y: frame.minY, width: frame.width, height: frame.height)
+        let preferredRightX = globalRect.maxX + gap
+        let preferredLeftX = globalRect.minX - width - gap
+        let x: CGFloat
+        if preferredRightX + width <= visible.maxX - margin {
+            x = preferredRightX
+        } else if preferredLeftX >= visible.minX + margin {
+            x = preferredLeftX
+        } else {
+            x = visible.maxX - width - margin
         }
 
+        var y = min(
+            max(globalRect.midY - height / 2, visible.minY + margin),
+            visible.maxY - height - margin
+        )
+
+        var frame = CGRect(x: x, y: y, width: width, height: height)
+        if let avoidingFrame {
+            let inflated = avoidingFrame.insetBy(dx: -6, dy: -6)
+            if frame.intersects(inflated) {
+                let aboveY = avoidingFrame.maxY + gap
+                if aboveY + height <= visible.maxY - margin {
+                    y = aboveY
+                } else {
+                    let belowY = avoidingFrame.minY - gap - height
+                    if belowY >= visible.minY + margin {
+                        y = belowY
+                    }
+                }
+                frame.origin.y = y
+            }
+        }
         return frame
     }
 
     private func displayScale(for image: CGImage, selectionRect: CGRect) -> CGFloat {
-        CaptureDisplayGeometry.displayScale(
+        // Use the display's exact backing scale factor so integer-rounded crop
+        // dimensions never introduce fractional scaling wobble during moves.
+        let backing = screen.backingScaleFactor
+        if backing > 0 {
+            return 1.0 / backing
+        }
+        return CaptureDisplayGeometry.displayScale(
             imageSize: CGSize(width: image.width, height: image.height),
             screenRect: selectionRect
         ) ?? 1
@@ -287,10 +379,19 @@ final class CaptureAllInOneAnnotationOverlay {
 
     private func objectOffset(from oldRect: CGRect?, to newRect: CGRect, sourceImage: CGImage) -> CGSize {
         guard let oldRect else { return .zero }
-        let scale = displayScale(for: sourceImage, selectionRect: oldRect)
+        // When dragging/moving the selection region (size unchanged), keep
+        // annotations fixed relative to the selection box so lines, rectangles,
+        // ellipses, text, etc. move smoothly together with the dragged region.
+        let isPureMove = abs(oldRect.width - newRect.width) < 0.5
+            && abs(oldRect.height - newRect.height) < 0.5
+        if isPureMove {
+            return .zero
+        }
+        let zoom = max(0.01, displayScale(for: sourceImage, selectionRect: oldRect))
+        // Convert screen-point delta into image-pixel delta (dividing by points-per-pixel).
         return CGSize(
-            width: (oldRect.minX - newRect.minX) * scale,
-            height: (newRect.maxY - oldRect.maxY) * scale
+            width: (oldRect.minX - newRect.minX) / zoom,
+            height: (newRect.maxY - oldRect.maxY) / zoom
         )
     }
 }
@@ -301,6 +402,11 @@ private final class AllInOneAnnotationPanel: NSPanel {
 }
 
 private final class AllInOneCanvasHostingView<Content: View>: NSHostingView<Content> {
+    override var isOpaque: Bool {
+        get { false }
+        set { }
+    }
+
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func mouseDown(with event: NSEvent) {
@@ -317,6 +423,8 @@ private final class AllInOneAnnotationToolbarHostingView<Content: View>: NSHosti
         get { false }
         set { }
     }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
 @MainActor
@@ -333,16 +441,23 @@ final class AllInOneAnnotationSession: ObservableObject {
     @Published var textFontSize: CGFloat
     @Published var strokePattern: StrokePattern
     @Published var redactionMode: RedactionMode
+    @Published var redactionShape: RedactionShape
     @Published var isEditingText = false
     @Published var refreshTrigger = 0
     @Published var commitEditingTrigger = 0
     @Published var textRegions: [CGRect] = []
     @Published var availableWidth: CGFloat = 0
+    @Published var availableHeight: CGFloat = 0
     @Published var showsOverflow = false
+    @Published var isSmartRedacting = false
 
     let document: AnnotationDocument
+    private var toastWindow: ToastWindow?
+    weak var displayScreen: NSScreen?
     var onRequestCanvasFocus: (() -> Void)?
+    var onRequestToolbarFocus: (() -> Void)?
     var onRequestToolbarLayout: (() -> Void)?
+    var onToolChanged: (() -> Void)?
 
     private var savedLineWidth: Double {
         get { UserDefaults.standard.object(forKey: "annotationShapeWidth") as? Double ?? 3 }
@@ -363,6 +478,7 @@ final class AllInOneAnnotationSession: ObservableObject {
         self.textFontSize = Self.storedTextFontSize()
         self.strokePattern = Self.storedStrokePattern()
         self.redactionMode = Self.storedRedactionMode()
+        self.redactionShape = Self.storedRedactionShape()
 
         Task { [weak self] in
             guard let self else { return }
@@ -442,6 +558,9 @@ final class AllInOneAnnotationSession: ObservableObject {
     }
 
     func switchTool(_ newTool: AnnotationTool) {
+        if isEditingText {
+            commitEditingTrigger += 1
+        }
         document.clearSelection()
         if currentTool != .text {
             persistWidth(lineWidth, for: currentTool)
@@ -450,10 +569,11 @@ final class AllInOneAnnotationSession: ObservableObject {
         lineWidth = Self.storedWidth(for: newTool)
         UserDefaults.standard.set(newTool.rawValue, forKey: "annotationLastTool")
         onRequestCanvasFocus?()
+        onToolChanged?()
     }
 
     func toggleOverflow() {
-        guard usesCompactToolbar else { return }
+        guard availableHeight < 460 || usesCompactToolbar else { return }
         showsOverflow.toggle()
         onRequestToolbarLayout?()
     }
@@ -542,6 +662,63 @@ final class AllInOneAnnotationSession: ObservableObject {
         return RedactionMode(rawValue: value) ?? .pixelate
     }
 
+    func runSmartPrivacyRedact(screen: NSScreen? = nil) {
+        guard !isSmartRedacting else { return }
+        isSmartRedacting = true
+        let image = sourceImage
+        let mode = redactionMode
+        let blockSize = max(10, Self.storedWidth(for: .pixelate))
+        let settings = AppSettings()
+        let privacyOptions = PrivacyDetectionOptions.from(
+            disabledKindRawValues: settings.privacyDisabledKinds,
+            customKeywords: settings.privacyCustomKeywords
+        )
+        Task { @MainActor [weak self] in
+            let findings = await PrivacyDetector.detect(in: image, options: privacyOptions)
+            guard let self else { return }
+            self.isSmartRedacting = false
+            guard !findings.isEmpty else {
+                self.showStatusToast(
+                    String(localized: "No sensitive information detected"),
+                    icon: "checkmark.shield",
+                    color: .systemGreen,
+                    screen: screen
+                )
+                return
+            }
+            let objects: [any AnnotationObject] = findings.map { finding in
+                PixelateObject(rect: finding.boundingBox, blockSize: blockSize, mode: mode)
+            }
+            self.document.addObjects(objects)
+            self.switchTool(.select)
+            self.markChanged()
+            let summary = PrivacyDetector.summaryText(for: findings)
+            self.showStatusToast(
+                String(localized: "Redacted \(findings.count) item(s): \(summary)"),
+                icon: "eye.slash.fill",
+                color: .systemIndigo,
+                screen: screen
+            )
+        }
+    }
+
+    private func showStatusToast(_ message: String, icon: String, color: NSColor, screen: NSScreen?) {
+        toastWindow?.orderOut(nil)
+        toastWindow = ToastWindow(
+            message: message,
+            icon: icon,
+            iconColor: color,
+            screen: screen ?? displayScreen ?? NSScreen.main,
+            level: .screenSaver + 5
+        )
+        toastWindow?.show()
+    }
+
+    private static func storedRedactionShape() -> RedactionShape {
+        let value = UserDefaults.standard.integer(forKey: "annotationRedactionShape")
+        return RedactionShape(rawValue: value) ?? .rectangle
+    }
+
     private static func storedTextStrokeEnabled() -> Bool {
         UserDefaults.standard.object(forKey: "annotationTextStrokeEnabled") as? Bool ?? true
     }
@@ -573,9 +750,11 @@ private struct AllInOneAnnotationCanvasView: View {
         AnnotationCanvasView(
             document: session.document,
             sourceImage: session.sourceImage,
+            drawsSourceImageBackground: false,
             currentTool: session.currentTool,
             currentStyle: session.currentStyle,
             redactionMode: session.redactionMode,
+            redactionShape: session.redactionShape,
             textFontSize: session.textFontSize,
             textFillColor: session.textFillColor,
             textOutlineColor: session.textOutlineColor,
@@ -609,24 +788,97 @@ private struct AllInOneAnnotationCanvasView: View {
 
 private struct AllInOneAnnotationToolbarView: View {
     @ObservedObject var session: AllInOneAnnotationSession
-    @State private var showsTextStylePopover = false
+    @State private var showsStylePopover = false
+    @State private var isColorHovered = false
 
     private var isFontSizeMode: Bool {
         session.isFontSizeMode
     }
 
-    private var hasActiveTextEffect: Bool {
-        session.textFillEnabled || session.textOutlineEnabled || session.textStrokeEnabled
+    private var showsAllTools: Bool {
+        session.showsOverflow || session.availableHeight >= 460
+    }
+
+    private var showsExpandToggle: Bool {
+        session.availableHeight < 460
+    }
+
+    private var visibleTools: [AnnotationTool] {
+        if showsAllTools {
+            return AnnotationTool.allCases
+        }
+        return [.select, .arrow, .rectangle, .ellipse, .text, .freehand, .pixelate]
     }
 
     var body: some View {
-        Group {
-            if session.usesMiniToolbar && !session.showsOverflow {
-                miniToolbar
-            } else {
-                adaptiveToolbar
+        VStack(spacing: 3) {
+            ForEach(visibleTools, id: \.self) { tool in
+                AnnotationToolbarToolButton(
+                    tool: tool,
+                    isActive: session.currentTool == tool,
+                    tooltipPlacement: .leading,
+                    action: { session.switchTool(tool) }
+                )
             }
+
+            if showsExpandToggle {
+                AnnotationToolbarIconButton(
+                    systemName: session.showsOverflow ? "chevron.up" : "ellipsis",
+                    help: session.showsOverflow ? "Hide tools" : "More tools",
+                    tooltipPlacement: .leading,
+                    action: { session.toggleOverflow() }
+                )
+            }
+
+            railDivider
+
+            colorAndStyleButton
+
+            AnnotationToolbarIconButton(
+                systemName: session.isSmartRedacting ? "hourglass" : "shield.lefthalf.filled",
+                help: "Smart Privacy Redact",
+                isActive: session.isSmartRedacting,
+                isEnabled: !session.isSmartRedacting,
+                tooltipPlacement: .leading,
+                action: {
+                    session.runSmartPrivacyRedact()
+                }
+            )
+
+            railDivider
+
+            AnnotationToolbarIconButton(
+                systemName: "arrow.uturn.backward",
+                help: "Undo",
+                isEnabled: session.document.canUndo,
+                tooltipPlacement: .leading,
+                action: {
+                    if session.isEditingText {
+                        session.commitEditingTrigger += 1
+                    }
+                    session.document.undo()
+                    session.markChanged()
+                }
+            )
+
+            AnnotationToolbarIconButton(
+                systemName: "arrow.uturn.forward",
+                help: "Redo",
+                isEnabled: session.document.canRedo,
+                tooltipPlacement: .leading,
+                action: {
+                    if session.isEditingText {
+                        session.commitEditingTrigger += 1
+                    }
+                    session.document.redo()
+                    session.markChanged()
+                }
+            )
         }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 8)
+        .fixedSize()
+        .annotationToolbarSurface()
         .annotationToolShortcuts(
             currentTool: Binding(
                 get: { session.currentTool },
@@ -634,166 +886,95 @@ private struct AllInOneAnnotationToolbarView: View {
             ),
             isEnabled: !session.isEditingText
         )
-        .onChange(of: isFontSizeMode) { _, isTextMode in
-            if !isTextMode {
-                showsTextStylePopover = false
-            }
-        }
     }
 
-    private var adaptiveToolbar: some View {
-        VStack(spacing: 8) {
-            HStack(spacing: 10) {
-                toolRow(primaryTools)
-
-                AnnotationToolbarDivider()
-
-                if !session.usesCompactToolbar {
-                    colorControls
-                    AnnotationToolbarDivider()
-                    primaryControls
-                } else {
-                    compactStatus
-                }
-
-                if isFontSizeMode && session.usesCompactToolbar {
-                    textStyleButton
-                }
-
-                if session.usesCompactToolbar {
-                    AnnotationToolbarIconButton(
-                        systemName: session.showsOverflow ? "chevron.up" : "ellipsis",
-                        help: session.showsOverflow ? "Hide tools" : "More tools",
-                        action: { session.toggleOverflow() }
-                    )
-                } else {
-                    AnnotationToolbarDivider()
-                    undoRedoControls
-                }
-            }
-
-            if session.usesCompactToolbar && session.showsOverflow {
-                HStack(spacing: 10) {
-                    toolRow(overflowTools)
-                    AnnotationToolbarDivider()
-                    colorControls
-                    AnnotationToolbarDivider()
-                    primaryControls
-                    AnnotationToolbarDivider()
-                    undoRedoControls
-                }
-                .transition(.opacity.combined(with: .move(edge: .top)))
-            }
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .annotationToolbarSurface()
-        .animation(.spring(response: 0.20, dampingFraction: 0.88), value: session.showsOverflow)
+    private var railDivider: some View {
+        Rectangle()
+            .fill(Color.white.opacity(0.14))
+            .frame(width: 24, height: 1)
+            .padding(.vertical, 3)
     }
 
-    private var miniToolbar: some View {
-        VStack(spacing: 8) {
-            HStack(spacing: 9) {
-                AnnotationToolGlyph(tool: session.currentTool)
-                    .foregroundStyle(.white)
-                    .frame(width: 30, height: 28)
-                    .background(Color.accentColor.opacity(0.45), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-
+    private var colorAndStyleButton: some View {
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        return Button {
+            FloatingTooltipController.shared.hide()
+            session.onRequestToolbarFocus?()
+            showsStylePopover.toggle()
+        } label: {
+            ZStack {
                 Circle()
                     .fill(Color(cgColor: session.currentColor.cgColor))
-                    .frame(width: 18, height: 18)
-                    .overlay(Circle().stroke(Color.white.opacity(0.62), lineWidth: 1.5))
-
-                Text(compactValueLabel)
-                    .font(.system(size: 12, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(.white.opacity(0.86))
-                    .frame(minWidth: 34)
-
-                if isFontSizeMode {
-                    textStyleButton
-                }
-
-                AnnotationToolbarIconButton(
-                    systemName: "ellipsis",
-                    help: "More tools",
-                    action: { session.toggleOverflow() }
+                    .frame(width: 17, height: 17)
+                    .overlay(
+                        Circle()
+                            .stroke(Color.white.opacity(0.85), lineWidth: 1.5)
+                    )
+                    .shadow(color: Color(cgColor: session.currentColor.cgColor).opacity(0.45), radius: 3)
+            }
+            .frame(width: 32, height: 30)
+            .background(
+                shape.fill(
+                    showsStylePopover
+                        ? Color.white.opacity(0.18)
+                        : (isColorHovered ? Color.white.opacity(0.13) : Color.clear)
                 )
+            )
+            .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering in
+            withAnimation(.easeOut(duration: 0.12)) {
+                isColorHovered = hovering
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .annotationToolbarSurface()
-    }
-
-    private var primaryTools: [AnnotationTool] {
-        session.usesCompactToolbar
-            ? [.select, .arrow, .line, .rectangle, .text, .freehand]
-            : AnnotationTool.allCases
-    }
-
-    private var overflowTools: [AnnotationTool] {
-        [.ellipse, .pixelate, .counter, .highlighter, .spotlight]
-    }
-
-    private var colorControls: some View {
-        AnnotationColorControls(
-            currentColor: Binding(
-                get: { session.currentColor },
-                set: {
-                    session.currentColor = $0
-                    UserDefaults.standard.set($0.rawValue, forKey: "annotationLastColor")
-                    session.updateSelectedStyle()
-                }
-            ),
-            swatchSize: 17,
-            selectedRingColor: .white
-        )
-    }
-
-    private var compactStatus: some View {
-        HStack(spacing: 8) {
-            Circle()
-                .fill(Color(cgColor: session.currentColor.cgColor))
-                .frame(width: 18, height: 18)
-                .overlay(Circle().stroke(Color.white.opacity(0.62), lineWidth: 1.5))
-
-            Text(compactValueLabel)
-                .font(.system(size: 12, weight: .semibold, design: .monospaced))
-                .foregroundStyle(.white.opacity(0.86))
-                .frame(minWidth: 36)
+        .floatingTooltip(String(localized: "Color & Style"), placement: .leading)
+        .popover(isPresented: $showsStylePopover, arrowEdge: .leading) {
+            stylePopover
         }
     }
 
-    private var primaryControls: some View {
-        HStack(spacing: 7) {
+    private var stylePopover: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            colorControls
+
             if !(session.currentTool == .pixelate && session.redactionMode == .solid) {
-                Slider(
-                    value: Binding(
-                        get: { session.sliderValue },
-                        set: { session.setSliderValue($0) }
-                    ),
-                    in: AnnotationToolbarChrome.sizeRange(for: session.currentTool, isFontSizeMode: isFontSizeMode),
-                    step: AnnotationToolbarChrome.sizeStep(for: session.currentTool, isFontSizeMode: isFontSizeMode)
-                )
-                .frame(width: 92)
-                .help(AnnotationToolbarChrome.sizeHelp(
-                    for: session.currentTool,
-                    isFontSizeMode: isFontSizeMode,
-                    value: session.sliderValue
-                ))
+                HStack(spacing: 8) {
+                    Slider(
+                        value: Binding(
+                            get: { session.sliderValue },
+                            set: { session.setSliderValue($0) }
+                        ),
+                        in: AnnotationToolbarChrome.sizeRange(for: session.currentTool, isFontSizeMode: isFontSizeMode),
+                        step: AnnotationToolbarChrome.sizeStep(for: session.currentTool, isFontSizeMode: isFontSizeMode)
+                    )
+                    .frame(width: 160)
+
+                    Text(compactValueLabel)
+                        .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(.white.opacity(0.86))
+                        .frame(minWidth: 38, alignment: .trailing)
+                }
             }
 
             if session.currentTool == .pixelate {
-                AnnotationToolbarRedactionModeControl(selection: Binding(
-                    get: { session.redactionMode },
-                    set: {
-                        session.redactionMode = $0
-                        UserDefaults.standard.set($0.rawValue, forKey: "annotationRedactionMode")
-                        session.updateSelectedStyle()
-                    }
-                ))
+                HStack(spacing: 8) {
+                    AnnotationToolbarRedactionModeControl(selection: Binding(
+                        get: { session.redactionMode },
+                        set: {
+                            session.redactionMode = $0
+                            UserDefaults.standard.set($0.rawValue, forKey: "annotationRedactionMode")
+                            session.updateSelectedStyle()
+                        }
+                    ))
+                    AnnotationToolbarRedactionShapeControl(selection: Binding(
+                        get: { session.redactionShape },
+                        set: {
+                            session.redactionShape = $0
+                            UserDefaults.standard.set($0.rawValue, forKey: "annotationRedactionShape")
+                        }
+                    ))
+                }
             }
 
             if session.currentTool == .arrow || session.currentTool == .line {
@@ -807,8 +988,7 @@ private struct AllInOneAnnotationToolbarView: View {
                 ))
             }
 
-            if isFontSizeMode
-                && CaptureChromeLayout.showsInlineTextEffects(for: session.toolbarDensity) {
+            if isFontSizeMode {
                 AnnotationToolbarTextEffects(
                     fill: Binding(
                         get: { session.textFillEnabled },
@@ -838,139 +1018,40 @@ private struct AllInOneAnnotationToolbarView: View {
             }
 
             if AnnotationToolbarChrome.showsFillToggle(for: session.currentTool, isFontSizeMode: isFontSizeMode) {
-                AnnotationToolbarIconButton(
-                    systemName: session.filled ? "square.fill" : "square",
-                    help: "Fill Shape",
-                    isActive: session.filled,
-                    action: {
-                        session.filled.toggle()
-                        UserDefaults.standard.set(session.filled, forKey: "annotationFilled")
-                        session.updateSelectedStyle()
-                    }
-                )
+                HStack(spacing: 8) {
+                    AnnotationToolbarIconButton(
+                        systemName: session.filled ? "square.fill" : "square",
+                        help: "Fill Shape",
+                        isActive: session.filled,
+                        action: {
+                            session.filled.toggle()
+                            UserDefaults.standard.set(session.filled, forKey: "annotationFilled")
+                            session.updateSelectedStyle()
+                        }
+                    )
+                    Text("Fill Shape")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.86))
+                }
             }
         }
-    }
-
-    private var textStyleButton: some View {
-        Button {
-            showsTextStylePopover.toggle()
-        } label: {
-            Image(systemName: "textformat")
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(.white)
-                .frame(width: 38, height: 38)
-                .background(AnnotationToolbarChrome.buttonBackground(isActive: hasActiveTextEffect))
-                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .help("Text Style")
-        .accessibilityLabel(Text("Text Style"))
-        .accessibilityValue(Text(hasActiveTextEffect ? "On" : "Off"))
-        .popover(isPresented: $showsTextStylePopover, arrowEdge: .top) {
-            textStylePopover
-        }
-    }
-
-    private var textStylePopover: some View {
-        HStack(spacing: 6) {
-            textStylePopoverButton(
-                systemName: "rectangle.fill",
-                label: "Background",
-                isActive: session.textFillEnabled,
-                defaultsKey: "annotationTextFillEnabled"
-            ) {
-                session.textFillEnabled.toggle()
-                return session.textFillEnabled
-            }
-            textStylePopoverButton(
-                systemName: "rectangle",
-                label: "Box",
-                isActive: session.textOutlineEnabled,
-                defaultsKey: "annotationTextOutlineEnabled"
-            ) {
-                session.textOutlineEnabled.toggle()
-                return session.textOutlineEnabled
-            }
-            textStylePopoverButton(
-                systemName: "textformat",
-                label: "Stroke",
-                isActive: session.textStrokeEnabled,
-                defaultsKey: "annotationTextStrokeEnabled"
-            ) {
-                session.textStrokeEnabled.toggle()
-                return session.textStrokeEnabled
-            }
-        }
-        .padding(10)
+        .padding(12)
         .environment(\.colorScheme, .dark)
     }
 
-    private func textStylePopoverButton(
-        systemName: String,
-        label: LocalizedStringKey,
-        isActive: Bool,
-        defaultsKey: String,
-        toggle: @escaping () -> Bool
-    ) -> some View {
-        Button {
-            let newValue = toggle()
-            UserDefaults.standard.set(newValue, forKey: defaultsKey)
-            session.updateSelectedStyle()
-        } label: {
-            VStack(spacing: 4) {
-                Image(systemName: systemName)
-                    .font(.system(size: 14, weight: .semibold))
-
-                Text(label)
-                    .font(.system(size: 10, weight: .semibold))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-            }
-            .foregroundStyle(.white)
-            .frame(width: 72, height: 48)
-            .background(AnnotationToolbarChrome.buttonBackground(isActive: isActive))
-            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .help(label)
-        .accessibilityValue(Text(isActive ? "On" : "Off"))
-    }
-
-    private var undoRedoControls: some View {
-        HStack(spacing: 4) {
-            AnnotationToolbarIconButton(
-                systemName: "arrow.uturn.backward",
-                help: "Undo",
-                isEnabled: session.document.canUndo,
-                action: {
-                    session.document.undo()
-                    session.markChanged()
+    private var colorControls: some View {
+        AnnotationColorControls(
+            currentColor: Binding(
+                get: { session.currentColor },
+                set: {
+                    session.currentColor = $0
+                    UserDefaults.standard.set($0.rawValue, forKey: "annotationLastColor")
+                    session.updateSelectedStyle()
                 }
-            )
-
-            AnnotationToolbarIconButton(
-                systemName: "arrow.uturn.forward",
-                help: "Redo",
-                isEnabled: session.document.canRedo,
-                action: {
-                    session.document.redo()
-                    session.markChanged()
-                }
-            )
-        }
-    }
-
-    private func toolRow(_ tools: [AnnotationTool]) -> some View {
-        HStack(spacing: 4) {
-            ForEach(tools, id: \.self) { tool in
-                AnnotationToolbarToolButton(
-                    tool: tool,
-                    isActive: session.currentTool == tool,
-                    action: { session.switchTool(tool) }
-                )
-            }
-        }
+            ),
+            swatchSize: 17,
+            selectedRingColor: .white
+        )
     }
 
     private var compactValueLabel: String {

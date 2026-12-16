@@ -4,16 +4,20 @@ import AVFoundation
 import ImageIO
 import UniformTypeIdentifiers
 import Observation
+import os.log
 import PDFKit
 import CaptureKit
 import ExportKit
 import HistoryKit
+import OCRKit
+import PluginKit
 import ShareKit
 import SharedKit
 
 @MainActor
 @Observable
 final class HistoryCoordinator {
+    nonisolated private static let logger = Logger(subsystem: "com.kaelzhang.kaelshot", category: "History")
     struct PDFImportProgress: Equatable {
         let fileName: String
         let completedPages: Int
@@ -38,12 +42,26 @@ final class HistoryCoordinator {
     private(set) var pdfImportProgress: PDFImportProgress?
     private(set) var pdfImportError: String?
     private(set) var totalSize: Int64 = 0
+    private(set) var storageBreakdown = HistoryStorageBreakdown()
+    private(set) var folders: [String] = []
+    private(set) var allTags: [String] = []
+    private(set) var ocrBackfillProgress: (done: Int, total: Int)?
     var currentFilter: HistoryFilter = .all
+    var searchQuery: String = ""
+    var timeRange: HistoryTimeRange = .all
+    var selectedFolder: String?
+    var selectedTag: String?
+    var onlyWithOCR: Bool = false
+    var onlyAnnotated: Bool = false
     /// Cloud sharing coordinator — set by AppDelegate after creation.
     /// Non-nil only when cloud sharing is configured.
     var shareCoordinator: ShareCoordinator?
+    /// External plugin coordinator — set by AppDelegate after creation.
+    var pluginCoordinator: PluginCoordinator?
     /// Opens a recording from history in the video editor.
     var onEditRecording: ((HistoryRecordingSource) -> Void)?
+    /// Opens a screenshot from history in the AI Assistant workspace.
+    var onOpenAI: ((HistoryEntry, CGImage) -> Void)?
 
     private var historyWindow: HistoryWindow?
     private var annotationWindow: AnnotationEditorWindow?
@@ -53,6 +71,13 @@ final class HistoryCoordinator {
     private var dragPreparationTasks: [UUID: Task<Void, Never>] = [:]
     private var pendingCloudURLs = PendingHistoryCloudURLTracker()
     private var pdfImportTask: Task<Void, Never>?
+    private var loadGeneration: UInt64 = 0
+    private var loadTask: Task<Void, Never>?
+    private let thumbnailCache: NSCache<NSString, NSImage> = {
+        let cache = NSCache<NSString, NSImage>()
+        cache.countLimit = 200
+        return cache
+    }()
 
     init(settings: AppSettings, store: HistoryStore? = nil) {
         self.settings = settings
@@ -92,31 +117,316 @@ final class HistoryCoordinator {
 
     // MARK: - Data Loading
 
+    private struct HistorySnapshot: Sendable {
+        let entries: [HistoryEntry]
+        let collections: [HistoryCollectionSummary]
+        let activeCollectionID: UUID?
+        let activeCollectionEntries: [HistoryEntry]
+        let totalSize: Int64
+        let storageBreakdown: HistoryStorageBreakdown
+        let folders: [String]
+        let allTags: [String]
+    }
+
     func loadEntries() {
         guard let store else { return }
         persistHeldCloudURLs(using: store)
-        do {
-            entries = try store.fetchAll(filter: currentFilter)
-            collections = try store.fetchCollectionSummaries()
-            if let activeCollectionID {
-                if collections.contains(where: { $0.id == activeCollectionID }) {
-                    activeCollectionEntries = try store.fetchCollectionEntries(collectionID: activeCollectionID)
-                } else {
-                    self.activeCollectionID = nil
-                    activeCollectionEntries = []
-                }
-            } else {
-                activeCollectionEntries = []
+
+        loadGeneration &+= 1
+        let generation = loadGeneration
+        let filter = currentFilter
+        let query = searchQuery
+        let range = timeRange
+        let folder = selectedFolder
+        let tag = selectedTag
+        let withOCR = onlyWithOCR
+        let withAnnotations = onlyAnnotated
+        let requestedCollectionID = activeCollectionID
+
+        loadTask?.cancel()
+        loadTask = Task { @MainActor [weak self] in
+            do {
+                let snapshot = try await Task.detached(priority: .userInitiated) { () throws -> HistorySnapshot in
+                    let fetchedEntries = try store.fetchAll(
+                        filter: filter,
+                        query: query,
+                        timeRange: range,
+                        folderName: folder,
+                        tag: tag,
+                        onlyWithOCR: withOCR,
+                        onlyAnnotated: withAnnotations
+                    )
+                    let fetchedCollections = try store.fetchCollectionSummaries()
+                    let resolvedCollectionID: UUID?
+                    let fetchedCollectionEntries: [HistoryEntry]
+                    if let requestedCollectionID,
+                       fetchedCollections.contains(where: { $0.id == requestedCollectionID }) {
+                        resolvedCollectionID = requestedCollectionID
+                        fetchedCollectionEntries = try store.fetchCollectionEntries(collectionID: requestedCollectionID)
+                    } else {
+                        resolvedCollectionID = nil
+                        fetchedCollectionEntries = []
+                    }
+                    let size = try store.totalFileSize()
+                    let breakdown = try store.storageBreakdown()
+                    let folders = try store.fetchFolders()
+                    let tags = try store.fetchAllTags()
+                    return HistorySnapshot(
+                        entries: fetchedEntries,
+                        collections: fetchedCollections,
+                        activeCollectionID: resolvedCollectionID,
+                        activeCollectionEntries: fetchedCollectionEntries,
+                        totalSize: size,
+                        storageBreakdown: breakdown,
+                        folders: folders,
+                        allTags: tags
+                    )
+                }.value
+
+                guard let self, self.loadGeneration == generation, !Task.isCancelled else { return }
+                self.entries = snapshot.entries
+                self.collections = snapshot.collections
+                self.activeCollectionID = snapshot.activeCollectionID
+                self.activeCollectionEntries = snapshot.activeCollectionEntries
+                self.totalSize = snapshot.totalSize
+                self.storageBreakdown = snapshot.storageBreakdown
+                self.folders = snapshot.folders
+                self.allTags = snapshot.allTags
+            } catch {
+                guard !Task.isCancelled else { return }
+                Self.logger.error("Failed to load history: \(error.localizedDescription, privacy: .public)")
             }
-            totalSize = try store.totalFileSize()
-        } catch {
-            print("Failed to load history: \(error)")
         }
     }
 
     func setFilter(_ filter: HistoryFilter) {
         currentFilter = filter
+        selectedFolder = nil
+        selectedTag = nil
+        activeCollectionID = nil
         loadEntries()
+    }
+
+    func setSearchQuery(_ query: String) {
+        guard searchQuery != query else { return }
+        searchQuery = query
+        loadEntries()
+    }
+
+    func setTimeRange(_ range: HistoryTimeRange) {
+        guard timeRange != range else { return }
+        timeRange = range
+        loadEntries()
+    }
+
+    func setOnlyWithOCR(_ enabled: Bool) {
+        guard onlyWithOCR != enabled else { return }
+        onlyWithOCR = enabled
+        loadEntries()
+    }
+
+    func setOnlyAnnotated(_ enabled: Bool) {
+        guard onlyAnnotated != enabled else { return }
+        onlyAnnotated = enabled
+        loadEntries()
+    }
+
+    func setSelectedFolder(_ folder: String?) {
+        selectedFolder = folder
+        if folder != nil {
+            selectedTag = nil
+            currentFilter = .all
+            activeCollectionID = nil
+        }
+        loadEntries()
+    }
+
+    func setSelectedTag(_ tag: String?) {
+        selectedTag = tag
+        if tag != nil {
+            selectedFolder = nil
+            currentFilter = .all
+            activeCollectionID = nil
+        }
+        loadEntries()
+    }
+
+    func setTags(_ tags: [String], for entryID: UUID) {
+        guard let store else { return }
+        _ = try? store.setTags(tags, id: entryID)
+        loadEntries()
+    }
+
+    /// Revokes a cloud share link by deleting the remote object (if configured)
+    /// and clearing `cloudURL` while preserving the local history entry intact.
+    func revokeCloudLink(for entry: HistoryEntry) async {
+        guard let store, entry.cloudURL != nil else { return }
+        await deleteCloudCopy(for: entry)
+        _ = try? store.clearCloudURL(id: entry.id)
+        loadEntries()
+    }
+
+    /// Permanently removes non-favorited active captures older than `days` days.
+    @discardableResult
+    func purgeUnfavoritedOlderThan(days: Int) -> Int {
+        guard let store else { return 0 }
+        guard let removed = try? store.purgeUnfavoritedOlderThan(days: days) else { return 0 }
+        if !removed.isEmpty {
+            removeEntryDirectories(for: removed, in: store)
+            thumbnailCache.removeAllObjects()
+            loadEntries()
+        }
+        return removed.count
+    }
+
+    /// Deletes full-resolution PNG originals for non-favorited screenshots older than
+    /// `days` days while preserving lightweight thumbnails and all OCR/AI/tag metadata.
+    @discardableResult
+    func compactOldOriginalsToThumbnails(olderThanDays days: Int) -> (count: Int, freedBytes: Int64) {
+        guard let store,
+              let candidates = try? store.fetchCompactableOriginalEntries(olderThanDays: days),
+              !candidates.isEmpty else {
+            return (0, 0)
+        }
+        let fm = FileManager.default
+        var compactedCount = 0
+        var freedBytes: Int64 = 0
+
+        for entry in candidates {
+            let entryDir = store.entriesDirectory.appendingPathComponent(entry.id.uuidString, isDirectory: true)
+            let fullURL = entryDir.appendingPathComponent(entry.fullImageFileName)
+            let thumbURL = entryDir.appendingPathComponent(entry.thumbnailFileName)
+            guard fm.fileExists(atPath: thumbURL.path),
+                  fullURL != thumbURL,
+                  fm.fileExists(atPath: fullURL.path) else {
+                continue
+            }
+            let originalSize = (try? fm.attributesOfItem(atPath: fullURL.path)[.size] as? NSNumber)?.int64Value ?? entry.fileSize
+            let thumbSize = (try? fm.attributesOfItem(atPath: thumbURL.path)[.size] as? NSNumber)?.int64Value ?? 0
+            do {
+                try fm.removeItem(at: fullURL)
+                _ = try store.markCompactedToThumbnail(
+                    id: entry.id,
+                    thumbnailFileName: entry.thumbnailFileName,
+                    fileSize: thumbSize
+                )
+                compactedCount += 1
+                freedBytes += max(0, originalSize - thumbSize)
+            } catch {
+                Self.logger.warning("Failed to compact original for \(entry.id, privacy: .public): \(error.localizedDescription, privacy: .public)")
+            }
+        }
+
+        if compactedCount > 0 {
+            loadEntries()
+        }
+        return (compactedCount, freedBytes)
+    }
+
+    /// Indexes OCR text for existing historical screenshots that don't have OCR text yet.
+    func backfillMissingOCRIndexes() {
+        guard ocrBackfillProgress == nil, let store else { return }
+        let ocrLanguages = OCRTextFormatter.recognitionLanguages(primaryLanguage: settings.ocrPrimaryLanguage)
+            ?? ["zh-Hans", "en-US"]
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let missing = (try? store.fetchEntriesMissingOCR(limit: 500)) ?? []
+            guard !missing.isEmpty else {
+                self.ocrBackfillProgress = (0, 0)
+                try? await Task.sleep(for: .seconds(1.2))
+                self.ocrBackfillProgress = nil
+                return
+            }
+            self.ocrBackfillProgress = (0, missing.count)
+            for (idx, entry) in missing.enumerated() {
+                if let url = self.fullImageURL(for: entry),
+                   let image = Self.loadCGImage(from: url),
+                   let regions = try? await TextRecognizer.recognize(
+                       image: image,
+                       languages: ocrLanguages,
+                       level: .accurate
+                   ),
+                   !regions.isEmpty {
+                    let text = OCRTextFormatter.join(regions, keepLineBreaks: true)
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !text.isEmpty {
+                        _ = try? store.setOCRText(id: entry.id, text: text)
+                    }
+                }
+                self.ocrBackfillProgress = (idx + 1, missing.count)
+            }
+            self.loadEntries()
+            try? await Task.sleep(for: .seconds(1.5))
+            self.ocrBackfillProgress = nil
+        }
+    }
+
+    func toggleFavorite(_ entry: HistoryEntry) {
+        guard let store else { return }
+        _ = try? store.setFavorite(id: entry.id, isFavorite: !entry.isFavorite)
+        loadEntries()
+    }
+
+    func setFavorite(_ isFavorite: Bool, for entries: [HistoryEntry]) {
+        guard let store else { return }
+        for entry in entries {
+            _ = try? store.setFavorite(id: entry.id, isFavorite: isFavorite)
+        }
+        loadEntries()
+    }
+
+    func updateNote(_ note: String, for entryID: UUID) {
+        guard let store else { return }
+        let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        _ = try? store.setUserNote(id: entryID, note: trimmed.isEmpty ? nil : trimmed)
+        loadEntries()
+    }
+
+    func updateAISummary(_ summary: String, for entryID: UUID) {
+        guard let store else { return }
+        let trimmed = summary.trimmingCharacters(in: .whitespacesAndNewlines)
+        _ = try? store.setAISummary(id: entryID, summary: trimmed.isEmpty ? nil : trimmed)
+        loadEntries()
+    }
+
+    func assignFolder(_ folderName: String?, for entries: [HistoryEntry]) {
+        guard let store else { return }
+        for entry in entries {
+            _ = try? store.setFolderName(id: entry.id, folderName: folderName)
+        }
+        loadEntries()
+    }
+
+    func moveToTrash(_ entries: [HistoryEntry]) {
+        guard let store, !entries.isEmpty else { return }
+        for entry in entries {
+            _ = try? store.moveToTrash(id: entry.id)
+        }
+        loadEntries()
+    }
+
+    func restoreFromTrash(_ entries: [HistoryEntry]) {
+        guard let store, !entries.isEmpty else { return }
+        for entry in entries {
+            _ = try? store.restoreFromTrash(id: entry.id)
+        }
+        loadEntries()
+    }
+
+    func emptyTrash() {
+        guard let store else { return }
+        if let deleted = try? store.emptyTrash() {
+            removeEntryDirectories(for: deleted, in: store)
+            thumbnailCache.removeAllObjects()
+            loadEntries()
+        }
+    }
+
+    func openInAI(_ entry: HistoryEntry) {
+        guard isScreenshot(entry),
+              let url = fullImageURL(for: entry),
+              let cgImage = ImageFileReader.image(at: url) else { return }
+        onOpenAI?(entry, cgImage)
     }
 
     /// Returns all regular screenshots in history (used by the "Add Screenshots to Deck" picker).
@@ -147,7 +457,7 @@ final class HistoryCoordinator {
             try store.renameCollection(id: id, title: title)
             loadEntries()
         } catch {
-            print("Failed to rename collection: \(error)")
+            Self.logger.error("Failed to rename collection: \(error.localizedDescription, privacy: .public)")
         }
     }
 
@@ -156,13 +466,14 @@ final class HistoryCoordinator {
         do {
             let orphanedPages = try store.deleteCollection(id: id)
             removeEntryDirectories(for: orphanedPages, in: store)
+            thumbnailCache.removeAllObjects()
             if activeCollectionID == id {
                 activeCollectionID = nil
                 activeCollectionEntries = []
             }
             loadEntries()
         } catch {
-            print("Failed to delete collection: \(error)")
+            Self.logger.error("Failed to delete collection: \(error.localizedDescription, privacy: .public)")
         }
     }
 
@@ -174,7 +485,7 @@ final class HistoryCoordinator {
             try store.addEntries(screenshotIDs, toCollection: collectionID, insertAt: index)
             loadEntries()
         } catch {
-            print("Failed to add entries to collection: \(error)")
+            Self.logger.error("Failed to add entries to collection: \(error.localizedDescription, privacy: .public)")
         }
     }
 
@@ -184,7 +495,7 @@ final class HistoryCoordinator {
             try store.reorderCollection(collectionID: collectionID, orderedEntryIDs: orderedEntryIDs)
             loadEntries()
         } catch {
-            print("Failed to reorder collection: \(error)")
+            Self.logger.error("Failed to reorder collection: \(error.localizedDescription, privacy: .public)")
         }
     }
 
@@ -223,7 +534,7 @@ final class HistoryCoordinator {
             removeEntryDirectories(for: orphanedPages, in: store)
             loadEntries()
         } catch {
-            print("Failed to remove entries from collection: \(error)")
+            Self.logger.error("Failed to remove entries from collection: \(error.localizedDescription, privacy: .public)")
         }
     }
 
@@ -282,7 +593,7 @@ final class HistoryCoordinator {
                 await MainActor.run { self.loadEntries() }
             } catch {
                 try? FileManager.default.removeItem(at: entryDir)
-                print("Failed to add image to collection: \(error)")
+                Self.logger.error("Failed to add image to collection: \(error.localizedDescription, privacy: .public)")
             }
         }
     }
@@ -567,7 +878,7 @@ final class HistoryCoordinator {
             }
         } catch {
             _ = pendingCloudURLs.hold(url: url, for: id)
-            print("Failed to persist cloud URL: \(error)")
+            Self.logger.error("Failed to persist cloud URL: \(error.localizedDescription, privacy: .public)")
         }
     }
 
@@ -675,7 +986,7 @@ final class HistoryCoordinator {
         do {
             try await coord.destination.delete(key: key)
         } catch {
-            print("Cloud delete failed (proceeding with local delete): \(error)")
+            Self.logger.warning("Cloud delete failed (proceeding with local delete): \(error.localizedDescription, privacy: .public)")
         }
     }
 
@@ -692,6 +1003,9 @@ final class HistoryCoordinator {
         pendingCloudURLs.begin(id: entryID)
         let entryDir = store.entriesDirectory.appendingPathComponent(entryID.uuidString, isDirectory: true)
         let fm = FileManager.default
+        let shouldIndexOCR = settings.historyAutoOCRIndex
+        let ocrLanguages = OCRTextFormatter.recognitionLanguages(primaryLanguage: settings.ocrPrimaryLanguage)
+            ?? ["zh-Hans", "en-US"]
 
         Task.detached(priority: .utility) {
             do {
@@ -722,6 +1036,9 @@ final class HistoryCoordinator {
 
                 let appName = result.appName
                     ?? NSWorkspace.shared.frontmostApplication?.localizedName
+                let bundleID = result.appBundleIdentifier
+                    ?? NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+                let resolvedSourceURL = BrowserURLResolver.resolveActiveURL(forBundleID: bundleID)
 
                 let entry = HistoryEntry(
                     id: entryID,
@@ -729,19 +1046,34 @@ final class HistoryCoordinator {
                     imageWidth: result.image.width,
                     imageHeight: result.image.height,
                     sourceAppName: appName,
-                    sourceAppBundleID: result.appBundleIdentifier
-                        ?? NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
+                    sourceAppBundleID: bundleID,
                     sourceWindowTitle: result.windowName,
                     thumbnailFileName: thumbName,
                     fullImageFileName: fullImageName,
-                    fileSize: Int64(pngData.count)
+                    fileSize: Int64(pngData.count),
+                    sourceURL: resolvedSourceURL
                 )
 
                 try store.insert(entry)
 
                 await MainActor.run { self.finishPendingHistoryInsert(id: entryID) }
+
+                if shouldIndexOCR {
+                    if let regions = try? await TextRecognizer.recognize(
+                        image: result.image,
+                        languages: ocrLanguages,
+                        level: .accurate
+                    ), !regions.isEmpty {
+                        let text = OCRTextFormatter.join(regions, keepLineBreaks: true)
+                            .trimmingCharacters(in: .whitespacesAndNewlines)
+                        if !text.isEmpty {
+                            _ = try? store.setOCRText(id: entryID, text: text)
+                            await MainActor.run { self.loadEntries() }
+                        }
+                    }
+                }
             } catch {
-                print("Failed to save capture to history: \(error)")
+                Self.logger.error("Failed to save capture to history: \(error.localizedDescription, privacy: .public)")
                 await MainActor.run { self.cancelPendingHistoryInsert(id: entryID) }
             }
         }
@@ -825,7 +1157,7 @@ final class HistoryCoordinator {
                 }
             } catch {
                 // Keep the URL in the tracker so a later load can retry.
-                print("Failed to persist pending cloud URL: \(error)")
+                Self.logger.error("Failed to persist pending cloud URL: \(error.localizedDescription, privacy: .public)")
             }
         }
     }
@@ -852,9 +1184,10 @@ final class HistoryCoordinator {
             let entryDir = store.entriesDirectory.appendingPathComponent(entry.id.uuidString, isDirectory: true)
             try? FileManager.default.removeItem(at: entryDir)
             clearDragFileCache(for: entry)
+            thumbnailCache.removeObject(forKey: thumbnailCacheKey(for: entry))
             loadEntries()
         } catch {
-            print("Failed to delete history entry: \(error)")
+            Self.logger.error("Failed to delete history entry: \(error.localizedDescription, privacy: .public)")
         }
     }
 
@@ -863,9 +1196,10 @@ final class HistoryCoordinator {
         do {
             try HistoryCleanup.clearAll(store: store)
             clearDragFileCaches()
+            thumbnailCache.removeAllObjects()
             loadEntries()
         } catch {
-            print("Failed to clear history: \(error)")
+            Self.logger.error("Failed to clear history: \(error.localizedDescription, privacy: .public)")
         }
     }
 
@@ -883,6 +1217,36 @@ final class HistoryCoordinator {
             .appendingPathComponent(entry.id.uuidString, isDirectory: true)
             .appendingPathComponent(entry.thumbnailFileName)
         return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
+
+    private func thumbnailCacheKey(for entry: HistoryEntry) -> NSString {
+        "\(entry.id.uuidString)-\(entry.fileSize)-\(entry.imageWidth)x\(entry.imageHeight)" as NSString
+    }
+
+    /// Synchronous in-memory cache lookup (0ms, no disk I/O).
+    func cachedThumbnail(for entry: HistoryEntry) -> NSImage? {
+        thumbnailCache.object(forKey: thumbnailCacheKey(for: entry))
+    }
+
+    /// Loads and decodes a history thumbnail off the main thread, caching the
+    /// result in a bounded `NSCache` for smooth History grid scrolling.
+    func loadThumbnail(for entry: HistoryEntry) async -> NSImage? {
+        let cacheKey = thumbnailCacheKey(for: entry)
+        if let cached = thumbnailCache.object(forKey: cacheKey) {
+            return cached
+        }
+        guard let url = thumbnailURL(for: entry) else { return nil }
+        let decoded: NSImage? = await Task.detached(priority: .utility) {
+            guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+                  let cgImage = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+                return NSImage(contentsOf: url)
+            }
+            return NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height))
+        }.value
+        if let decoded {
+            thumbnailCache.setObject(decoded, forKey: cacheKey)
+        }
+        return decoded
     }
 
     func loadFullImage(for entry: HistoryEntry) -> CGImage? {
@@ -1066,7 +1430,7 @@ final class HistoryCoordinator {
         }
     }
 
-    private func isScreenshot(_ entry: HistoryEntry) -> Bool {
+    func isScreenshot(_ entry: HistoryEntry) -> Bool {
         switch entry.captureMode {
         case .area, .fullscreen, .window, .pdfPage:
             return true
@@ -1140,6 +1504,8 @@ final class HistoryCoordinator {
         let controller = PinnedScreenshotController(
             image: image,
             anchorRect: anchor,
+            cornerRadius: settings.pinCornerRadius,
+            defaultOpacity: settings.pinDefaultOpacity,
             onCopy: { [weak self] in
                 self?.copyScreenshotToClipboard(image)
             },
@@ -1247,7 +1613,7 @@ final class HistoryCoordinator {
                         exportQuality: exportQuality
                     )
                 } catch {
-                    print("Failed to save history entry to file: \(error)")
+                    Self.logger.error("Failed to save history entry to file: \(error.localizedDescription, privacy: .public)")
                 }
             }
         }
@@ -1272,7 +1638,7 @@ final class HistoryCoordinator {
                 ? defaultFileName
                 : "\(defaultFileName).pdf"
         } else {
-            panel.nameFieldStringValue = "kaelShot \(first.createdAt.formatted(Date.ISO8601FormatStyle(timeZone: .current).year().month().day())).pdf"
+            panel.nameFieldStringValue = "Kael Shot \(first.createdAt.formatted(Date.ISO8601FormatStyle(timeZone: .current).year().month().day())).pdf"
         }
         panel.allowedContentTypes = [.pdf]
         panel.canCreateDirectories = true
@@ -1280,7 +1646,7 @@ final class HistoryCoordinator {
 
         Task.detached(priority: .utility) {
             if !Self.writePDF(pages: imageURLs, to: destURL) {
-                print("Failed to export history as PDF")
+                Self.logger.error("Failed to export history as PDF")
             }
         }
     }
@@ -1315,6 +1681,34 @@ final class HistoryCoordinator {
     func showInFinder(_ entry: HistoryEntry) {
         guard let url = fullImageURL(for: entry) else { return }
         NSWorkspace.shared.activateFileViewerSelecting([url])
+    }
+
+    func enabledHistoryPlugins() -> [InstalledPlugin] {
+        pluginCoordinator?.enabledPlugins(for: .history) ?? []
+    }
+
+    func sendToPlugin(_ plugin: InstalledPlugin, entry: HistoryEntry) {
+        guard isScreenshot(entry),
+              let imageURL = fullImageURL(for: entry),
+              let pluginCoordinator else { return }
+        let screen = NSScreen.screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) }
+            ?? NSScreen.main
+        pluginCoordinator.run(
+            plugin: plugin,
+            imageURL: imageURL,
+            width: entry.imageWidth,
+            height: entry.imageHeight,
+            sourceAppName: entry.sourceAppName,
+            sourceWindowTitle: entry.sourceWindowTitle,
+            capturedAt: entry.createdAt,
+            screen: screen
+        )
+    }
+
+    func sendToPlugin(_ plugin: InstalledPlugin, entries: [HistoryEntry]) {
+        for entry in entries where isScreenshot(entry) {
+            sendToPlugin(plugin, entry: entry)
+        }
     }
 
     private func preferredCaptureType(for entry: HistoryEntry) -> CaptureType {
@@ -1396,11 +1790,11 @@ final class HistoryCoordinator {
         do {
             let removed = try HistoryCleanup.enforce(store: store, retention: retention)
             if removed > 0 {
-                print("History cleanup: removed \(removed) expired entries")
+                Self.logger.info("History cleanup: removed \(removed, privacy: .public) expired entries")
                 loadEntries()
             }
         } catch {
-            print("History cleanup failed: \(error)")
+            Self.logger.error("History cleanup failed: \(error.localizedDescription, privacy: .public)")
         }
     }
 

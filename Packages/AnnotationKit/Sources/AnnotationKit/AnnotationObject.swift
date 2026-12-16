@@ -21,6 +21,18 @@ public enum RedactionMode: Int, Codable, CaseIterable, Sendable {
     }
 }
 
+public enum RedactionShape: Int, Codable, CaseIterable, Sendable {
+    case rectangle
+    case brush
+
+    public var label: String {
+        switch self {
+        case .rectangle: "Box"
+        case .brush: "Brush"
+        }
+    }
+}
+
 public struct ObjectID: Hashable, Sendable {
     public let value: UUID
     public init() { self.value = UUID() }

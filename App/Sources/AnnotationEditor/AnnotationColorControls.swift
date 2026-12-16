@@ -78,6 +78,7 @@ struct AnnotationColorControls: View {
     }
 
     private func pickScreenColor() {
+        NSApp.activate(ignoringOtherApps: true)
         let sampler = NSColorSampler()
         self.sampler = sampler
         sampler.show { color in

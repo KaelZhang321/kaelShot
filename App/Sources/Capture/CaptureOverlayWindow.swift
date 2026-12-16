@@ -42,10 +42,17 @@ final class CaptureOverlayWindow: NSPanel {
     private let handlesGlobalKeyEvents: Bool
     private let allowsMultiWindowSelection: Bool
     private var overlayView: CaptureOverlayView!
-    private var globalEscMonitor: Any?
-    private var globalFlagsMonitor: Any?
-    private var localEscMonitor: Any?
-    private var localFlagsMonitor: Any?
+    nonisolated(unsafe) private var globalEscMonitor: Any?
+    nonisolated(unsafe) private var globalFlagsMonitor: Any?
+    nonisolated(unsafe) private var localEscMonitor: Any?
+    nonisolated(unsafe) private var localFlagsMonitor: Any?
+
+    deinit {
+        if let globalEscMonitor { NSEvent.removeMonitor(globalEscMonitor) }
+        if let globalFlagsMonitor { NSEvent.removeMonitor(globalFlagsMonitor) }
+        if let localEscMonitor { NSEvent.removeMonitor(localEscMonitor) }
+        if let localFlagsMonitor { NSEvent.removeMonitor(localFlagsMonitor) }
+    }
 
     init(
         screen: NSScreen,
@@ -161,8 +168,11 @@ final class CaptureOverlayWindow: NSPanel {
     private func installKeyMonitor() {
         // A single display overlay owns the global monitor so app-wide events
         // are handled once, including when another app is frontmost and no
-        // capture overlay is key.
-        if handlesGlobalKeyEvents {
+        // capture overlay is key. Only install global keyboard monitors when
+        // Accessibility is already granted — installing them while untrusted
+        // triggers macOS's Accessibility authorization warning on every capture,
+        // while `localEscMonitor` already handles ESC/Space when our overlay is key.
+        if handlesGlobalKeyEvents && AXIsProcessTrusted() {
             globalEscMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
                 DispatchQueue.main.async {
                     self?.handleGlobalKeyEvent(event)

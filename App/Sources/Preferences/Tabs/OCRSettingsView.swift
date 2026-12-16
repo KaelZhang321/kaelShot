@@ -15,7 +15,7 @@ struct TextAndTranslationSettingsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
             Text("Text & Translation")
-                .font(.system(size: 20, weight: .bold))
+                .font(.system(size: 22, weight: .bold))
 
             SettingGroup(title: "Text Recognition") {
                 SettingCard {
@@ -28,6 +28,45 @@ struct TextAndTranslationSettingsView: View {
                         Toggle("", isOn: $viewModel.ocrDetectLinks)
                             .toggleStyle(.switch)
                             .controlSize(.small)
+                    }
+                    SettingRow(
+                        label: "Copy Instant OCR Directly",
+                        sublabel: "Copy recognized text to clipboard immediately instead of opening the OCR window",
+                        showDivider: true
+                    ) {
+                        Toggle("", isOn: $viewModel.ocrInstantCopyToClipboard)
+                            .toggleStyle(.switch)
+                            .controlSize(.small)
+                    }
+                    SettingRow(
+                        label: "Normalize Chinese Punctuation",
+                        sublabel: "Convert full-width Chinese symbols (，。！？) to half-width ASCII",
+                        showDivider: true
+                    ) {
+                        Toggle("", isOn: $viewModel.ocrConvertChineseSymbols)
+                            .toggleStyle(.switch)
+                            .controlSize(.small)
+                    }
+                    SettingRow(
+                        label: "Auto-Index History Screenshots",
+                        sublabel: "Run background local OCR on new captures so text inside images is searchable in History",
+                        showDivider: true
+                    ) {
+                        Toggle("", isOn: $viewModel.historyAutoOCRIndex)
+                            .toggleStyle(.switch)
+                            .controlSize(.small)
+                    }
+                    SettingRow(label: "Primary Language", sublabel: "Auto-detect if unset", showDivider: true) {
+                        Picker("", selection: Binding(
+                            get: { viewModel.ocrPrimaryLanguage ?? "auto" },
+                            set: { viewModel.ocrPrimaryLanguage = $0 == "auto" ? nil : $0 }
+                        )) {
+                            Text("Auto").tag("auto")
+                            ForEach(supportedLanguages, id: \.code) { lang in
+                                Text(lang.name).tag(lang.code)
+                            }
+                        }
+                        .frame(width: 180)
                     }
                 }
             }
@@ -125,28 +164,6 @@ struct TextAndTranslationSettingsView: View {
                 }
             }
 
-            // TODO: Re-enable the "Language" group once OCRCoordinator actually
-            // threads settings.ocrPrimaryLanguage into TextRecognizer. Today
-            // TextRecognizer.swift:86 sets `request.recognitionLanguages` from
-            // a local parameter and the setting value is never passed in —
-            // selecting a language here would have no effect on recognition.
-            // When wiring it back, also uncomment the `.onAppear` below.
-            // SettingGroup(title: "Language") {
-            //     SettingCard {
-            //         SettingRow(label: "Primary Language", sublabel: "Auto-detect if unset") {
-            //             Picker("", selection: Binding(
-            //                 get: { viewModel.ocrPrimaryLanguage ?? "auto" },
-            //                 set: { viewModel.ocrPrimaryLanguage = $0 == "auto" ? nil : $0 }
-            //             )) {
-            //                 Text("Auto").tag("auto")
-            //                 ForEach(supportedLanguages, id: \.code) { lang in
-            //                     Text(lang.name).tag(lang.code)
-            //                 }
-            //             }
-            //             .frame(width: 160)
-            //         }
-            //     }
-            // }
         }
         .task {
             let codes = await LanguagePreference.loadSupportedLanguageCodes()
@@ -154,7 +171,7 @@ struct TextAndTranslationSettingsView: View {
         }
         .onAppear {
             loadProviderAPIKey()
-            // loadSupportedLanguages()
+            loadSupportedLanguages()
         }
     }
 
@@ -199,8 +216,10 @@ struct TextAndTranslationSettingsView: View {
         request.recognitionLevel = .accurate
         let codes = (try? request.supportedRecognitionLanguages()) ?? []
         let locale = Locale.current
-        supportedLanguages = codes.compactMap { code in
-            let name = locale.localizedString(forLanguageCode: code) ?? code
+        supportedLanguages = codes.map { code in
+            let name = locale.localizedString(forIdentifier: code)
+                ?? locale.localizedString(forLanguageCode: code)
+                ?? code
             return (code: code, name: name)
         }
     }

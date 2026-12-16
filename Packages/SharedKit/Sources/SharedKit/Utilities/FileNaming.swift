@@ -53,8 +53,8 @@ public enum FileFormat: String, Sendable {
 }
 
 public enum FileNaming {
-    public static let defaultScreenshotTemplate = "kaelShot Screenshot{source} {timestamp}"
-    public static let defaultRecordingTemplate = "kaelShot Recording {timestamp}"
+    public static let defaultScreenshotTemplate = "Kael Shot Screenshot{source} {timestamp}"
+    public static let defaultRecordingTemplate = "Kael Shot Recording {timestamp}"
 
     private static let maxBaseNameUTF8Length = 200
     private static let randomAlphabet = Array("0123456789abcdefghijklmnopqrstuvwxyz")
@@ -248,9 +248,9 @@ public enum FileNaming {
     private static func fallbackBaseName(for type: CaptureType) -> String {
         switch type {
         case .screenshot:
-            "kaelShot Screenshot"
+            "Kael Shot Screenshot"
         case .recording:
-            "kaelShot Recording"
+            "Kael Shot Recording"
         }
     }
 }

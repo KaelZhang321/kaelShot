@@ -28,6 +28,7 @@ struct AutomationURLsSheetView: View {
                 AutomationCommandItem(id: "area", name: "Capture Area", urlString: "kaelshot://grab/area"),
                 AutomationCommandItem(id: "fullscreen", name: "Capture Fullscreen", urlString: "kaelshot://grab/fullscreen"),
                 AutomationCommandItem(id: "window", name: "Capture Window", urlString: "kaelshot://grab/window"),
+                AutomationCommandItem(id: "window-under-cursor", name: "Capture Window Under Cursor", urlString: "kaelshot://grab/window-under-cursor"),
                 AutomationCommandItem(id: "scrolling", name: "Scrolling Capture", urlString: "kaelshot://grab/scrolling"),
                 AutomationCommandItem(id: "self-timer", name: "Self-Timer", urlString: "kaelshot://grab/self-timer"),
                 AutomationCommandItem(id: "last-area", name: "Capture Previous Area", urlString: "kaelshot://grab/last-area"),
@@ -90,7 +91,7 @@ struct AutomationURLsSheetView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Automation URLs")
                         .font(.system(size: 16, weight: .semibold))
-                    Text("Trigger kaelShot actions from Raycast, Alfred, Shortcuts, or shell scripts.")
+                    Text("Trigger Kael Shot actions from Raycast, Alfred, Shortcuts, or shell scripts.")
                         .font(.system(size: 12))
                         .foregroundStyle(.secondary)
                 }

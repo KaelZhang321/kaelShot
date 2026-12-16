@@ -12,6 +12,7 @@ private let logger = Logger(subsystem: "com.kaelzhang.kaelshot", category: "OCR"
 @Observable
 final class OCRCoordinator {
     private let settings: AppSettings
+    weak var translationCoordinator: TranslationCoordinator?
     private var overlayWindows: [CaptureOverlayWindow] = []
     private var onboardingWindow: OCROnboardingWindow?
     private var ocrOverlayWindow: OCROverlayWindow?
@@ -34,10 +35,13 @@ final class OCRCoordinator {
     }
 
     private func beginInstantOCRFlow() {
-        // Defer one run loop turn so the triggering event (menu click / global
-        // hotkey) fully settles before the overlay becomes key — without the
-        // previous fixed 150 ms wait on every invocation.
-        DispatchQueue.main.async { [weak self] in
+        guard PermissionManager.hasScreenRecordingAccess() else {
+            PermissionManager.presentScreenRecordingRequiredAlert()
+            return
+        }
+        // Let any triggering menu bar NSMenu or shortcut settle before showing
+        // the full-screen selection overlay.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) { [weak self] in
             self?.showOverlayForOCR()
         }
     }
@@ -66,6 +70,10 @@ final class OCRCoordinator {
     private func performInstantOCR(rect: CGRect, screen: NSScreen) {
         Task {
             do {
+                // Allow WindowServer one frame to remove the selection dimming
+                // overlay before capturing pixels for OCR.
+                try? await Task.sleep(for: .milliseconds(50))
+
                 let screenFrame = screen.frame
                 // rect is already in view-local coords (0..screenWidth, 0..screenHeight, bottom-left origin)
                 // Only flip Y for ScreenCaptureKit (top-left origin)
@@ -82,22 +90,27 @@ final class OCRCoordinator {
                     displayID: displayID
                 )
 
-
+                let languages = resolvedRecognitionLanguages()
                 let regions = try await OCRProcessFallback.recognize(
                     image: result.image,
-                    detectURLs: false
+                    languages: languages,
+                    detectURLs: settings.ocrDetectLinks
                 )
-                let separator = settings.ocrKeepLineBreaks ? "\n" : " "
-                let text = regions.map(\.text).joined(separator: separator)
-
+                let text = OCRTextFormatter.join(
+                    regions,
+                    keepLineBreaks: settings.ocrKeepLineBreaks,
+                    convertChineseSymbols: settings.ocrConvertChineseSymbols
+                )
 
                 if text.isEmpty {
-                    showToast("No text detected", icon: "info.circle.fill", iconColor: .systemYellow, screen: screen)
-                } else {
+                    showToast(String(localized: "No text detected"), icon: "info.circle.fill", iconColor: .systemYellow, screen: screen)
+                } else if settings.ocrInstantCopyToClipboard {
                     let pasteboard = NSPasteboard.general
                     pasteboard.clearContents()
                     pasteboard.setString(text, forType: .string)
-                    showToast("Copied \(text.count) characters", screen: screen)
+                    showToast(String(localized: "Copied \(text.count) characters"), screen: screen)
+                } else {
+                    showOCROverlay(image: result.image, regions: regions, anchorScreen: screen)
                 }
             } catch {
                 logger.error("Instant OCR failed: \(error.localizedDescription, privacy: .public)")
@@ -125,31 +138,73 @@ final class OCRCoordinator {
     private func beginVisualOCR(image: CGImage, anchorScreen: NSScreen?) {
         Task {
             do {
+                let languages = resolvedRecognitionLanguages()
                 let regions = try await OCRProcessFallback.recognize(
                     image: image,
+                    languages: languages,
                     detectURLs: settings.ocrDetectLinks
                 )
 
                 if regions.isEmpty {
-                    showToast("No text detected", icon: "info.circle.fill", iconColor: .systemYellow)
+                    showToast(String(localized: "No text detected"), icon: "info.circle.fill", iconColor: .systemYellow, screen: anchorScreen)
                     return
                 }
 
                 showOCROverlay(image: image, regions: regions, anchorScreen: anchorScreen)
             } catch {
                 logger.error("Visual OCR failed: \(error.localizedDescription, privacy: .public)")
-                showToast("OCR: \(error.localizedDescription)", icon: "xmark.circle.fill", iconColor: .systemRed)
+                showToast("OCR: \(error.localizedDescription)", icon: "xmark.circle.fill", iconColor: .systemRed, screen: anchorScreen)
             }
         }
     }
 
+    /// Resolves OCR languages cleanly: respects explicit Settings choice, and
+    /// when set to Auto on a CJK system/app locale, prioritizes that CJK script
+    /// alongside English so Vision doesn't misread mixed CJK+English lines.
+    private func resolvedRecognitionLanguages() -> [String]? {
+        if let explicit = OCRTextFormatter.recognitionLanguages(primaryLanguage: settings.ocrPrimaryLanguage) {
+            return explicit
+        }
+        let appLocaleID = settings.appLanguage.locale.identifier.replacingOccurrences(of: "_", with: "-")
+        let preferred = [appLocaleID] + Locale.preferredLanguages
+        for id in preferred {
+            if id.hasPrefix("zh-Hant") || id.contains("-TW") || id.contains("-HK") || id.contains("-MO") {
+                return ["zh-Hant", "en-US"]
+            }
+            if id.hasPrefix("zh") {
+                return ["zh-Hans", "en-US"]
+            }
+            if id.hasPrefix("ja") {
+                return ["ja-JP", "en-US"]
+            }
+            if id.hasPrefix("ko") {
+                return ["ko-KR", "en-US"]
+            }
+            if id.hasPrefix("en") {
+                return nil
+            }
+        }
+        return nil
+    }
+
     private func showOCROverlay(image: CGImage, regions: [TextRegion], anchorScreen: NSScreen?) {
         ocrOverlayWindow?.close()
-        ocrOverlayWindow = OCROverlayWindow(image: image, regions: regions, anchorScreen: anchorScreen)
-        ocrOverlayWindow?.onClose = { [weak self] in
+        let window = OCROverlayWindow(
+            image: image,
+            regions: regions,
+            keepLineBreaks: settings.ocrKeepLineBreaks,
+            convertChineseSymbols: settings.ocrConvertChineseSymbols,
+            anchorScreen: anchorScreen,
+            locale: settings.appLanguage.locale,
+            onTranslate: translationCoordinator != nil ? { [weak self] text in
+                self?.translationCoordinator?.translate(recognizedText: text, anchorScreen: anchorScreen)
+            } : nil
+        )
+        window.onClose = { [weak self] in
             self?.ocrOverlayWindow = nil
         }
-        ocrOverlayWindow?.show()
+        ocrOverlayWindow = window
+        window.show()
     }
 
     // MARK: - Onboarding

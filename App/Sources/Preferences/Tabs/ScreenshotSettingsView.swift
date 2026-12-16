@@ -14,7 +14,7 @@ struct ScreenshotSettingsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
             Text("Screenshots")
-                .font(.system(size: 20, weight: .bold))
+                .font(.system(size: 22, weight: .bold))
 
             SettingGroup(title: "After Capture") {
                 SettingCard {
@@ -77,6 +77,11 @@ struct ScreenshotSettingsView: View {
                             .toggleStyle(.switch)
                             .controlSize(.small)
                     }
+                    SettingRow(label: "Hide Kael Shot Windows", sublabel: "Temporarily hide Settings and History while capturing", showDivider: true) {
+                        Toggle("", isOn: $viewModel.hideOwnWindowsOnCapture)
+                            .toggleStyle(.switch)
+                            .controlSize(.small)
+                    }
                     // TODO: Re-enable the rows below once underlying
                     // behaviors are implemented (showMagnifier,
                     // rememberLastCaptureArea).
@@ -95,7 +100,7 @@ struct ScreenshotSettingsView: View {
                         SettingRow(label: "Position", showDivider: true) {
                             Picker("", selection: $viewModel.screenshotTimestampPosition) {
                                 ForEach(ScreenshotTimestampPosition.allCases, id: \.self) { position in
-                                    Text(position.displayName).tag(position)
+                                    Text(LocalizedStringKey(position.displayName)).tag(position)
                                 }
                             }
                             .labelsHidden()
@@ -105,7 +110,7 @@ struct ScreenshotSettingsView: View {
                         SettingRow(label: "Format", showDivider: true) {
                             Picker("", selection: $viewModel.screenshotTimestampFormat) {
                                 ForEach(ScreenshotTimestampFormat.allCases, id: \.self) { format in
-                                    Text(format.displayName).tag(format)
+                                    Text(LocalizedStringKey(format.displayName)).tag(format)
                                 }
                             }
                             .labelsHidden()
@@ -149,6 +154,44 @@ struct ScreenshotSettingsView: View {
                 }
             }
 
+            SettingGroup(title: "Pinned Screenshots") {
+                SettingCard {
+                    SettingRow(
+                        label: "Corner Radius",
+                        sublabel: "Rounded corner radius applied to floating pins"
+                    ) {
+                        HStack(spacing: 8) {
+                            Slider(
+                                value: $viewModel.pinCornerRadius,
+                                in: AppSettings.pinCornerRadiusRange,
+                                step: 1
+                            )
+                            .frame(width: 110)
+                            Text("\(Int(viewModel.pinCornerRadius)) pt")
+                                .font(.system(size: 12, weight: .medium).monospacedDigit())
+                                .frame(minWidth: 36, alignment: .trailing)
+                        }
+                    }
+                    SettingRow(
+                        label: "Default Opacity",
+                        sublabel: "Initial transparency for newly pinned screenshots",
+                        showDivider: true
+                    ) {
+                        HStack(spacing: 8) {
+                            Slider(
+                                value: $viewModel.pinDefaultOpacity,
+                                in: AppSettings.pinDefaultOpacityRange,
+                                step: 0.05
+                            )
+                            .frame(width: 110)
+                            Text("\(Int((viewModel.pinDefaultOpacity * 100).rounded()))%")
+                                .font(.system(size: 12, weight: .medium).monospacedDigit())
+                                .frame(minWidth: 36, alignment: .trailing)
+                        }
+                    }
+                }
+            }
+
             SettingGroup(title: "Self-Timer") {
                 SettingCard {
                     SettingRow(
@@ -183,6 +226,8 @@ struct ScreenshotSettingsView: View {
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 4)
             }
+
+            captureToolbarSection
 
             SettingGroup(title: "Capture Presets") {
                 SettingCard {
@@ -286,6 +331,205 @@ struct ScreenshotSettingsView: View {
         }
         .sheet(isPresented: $showingAddPreset) {
             addPresetSheet
+        }
+    }
+
+    private var captureToolbarSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Capture Toolbar")
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .padding(.leading, 4)
+
+                Spacer()
+
+                Button("Reset to Default") {
+                    withAnimation(.snappy(duration: 0.2)) {
+                        viewModel.resetCaptureToolbarActions()
+                    }
+                }
+                .buttonStyle(.plain)
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(Color.accentColor)
+            }
+
+            // Live miniature preview of the bottom capture toolbar
+            captureToolbarPreview
+
+            SettingCard {
+                let order = viewModel.captureToolbarOrder
+                ForEach(Array(order.enumerated()), id: \.element.id) { index, action in
+                    captureToolbarRow(
+                        action: action,
+                        index: index,
+                        total: order.count
+                    )
+                }
+            }
+
+            Text("Enabled actions appear directly on the bottom capture toolbar in this order. Disabled actions remain accessible in the More (···) menu.")
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 4)
+        }
+    }
+
+    private var captureToolbarPreview: some View {
+        let visible = viewModel.visibleCaptureToolbarActions
+        let hasOverflow = visible.count < viewModel.captureToolbarOrder.count
+        return HStack(spacing: 4) {
+            ForEach(visible) { action in
+                Group {
+                    if let textGlyph = action.compactTextGlyph {
+                        Text(verbatim: textGlyph)
+                            .font(.system(size: 11, weight: .bold))
+                    } else {
+                        Image(systemName: action.systemImage)
+                            .font(.system(size: 11.5, weight: .semibold))
+                    }
+                }
+                .foregroundStyle(.white)
+                .frame(width: 26, height: 24)
+                .background(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(action == .copy ? Color(red: 0.13, green: 0.70, blue: 0.40) : Color.white.opacity(0.08))
+                )
+                .help(LocalizedStringKey(action.localizationKey))
+            }
+
+            if hasOverflow {
+                Rectangle()
+                    .fill(Color.white.opacity(0.16))
+                    .frame(width: 1, height: 14)
+                    .padding(.horizontal, 2)
+
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.75))
+                    .frame(width: 24, height: 24)
+            }
+
+            Image(systemName: "xmark")
+                .font(.system(size: 10.5, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.72))
+                .frame(width: 24, height: 24)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .frame(maxWidth: .infinity, alignment: .center)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(Color(red: 0.10, green: 0.11, blue: 0.13))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .stroke(Color.primary.opacity(0.12), lineWidth: 0.5)
+        )
+    }
+
+    private func captureToolbarRow(
+        action: CaptureToolbarAction,
+        index: Int,
+        total: Int
+    ) -> some View {
+        let isEnabled = viewModel.isCaptureToolbarActionEnabled(action)
+        let tint = captureToolbarTint(for: action)
+
+        return VStack(spacing: 0) {
+            if index > 0 {
+                Rectangle()
+                    .fill(Color.primary.opacity(0.07))
+                    .frame(height: 0.5)
+                    .padding(.leading, 48)
+            }
+
+            HStack(spacing: 11) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(tint.opacity(isEnabled ? 0.16 : 0.08))
+                    if let textGlyph = action.compactTextGlyph {
+                        Text(verbatim: textGlyph)
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(isEnabled ? tint : .secondary)
+                    } else {
+                        Image(systemName: action.systemImage)
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(isEnabled ? tint : .secondary)
+                    }
+                }
+                .frame(width: 26, height: 26)
+
+                Text(LocalizedStringKey(action.localizationKey))
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(isEnabled ? .primary : .secondary)
+
+                Spacer(minLength: 8)
+
+                HStack(spacing: 2) {
+                    Button {
+                        withAnimation(.snappy(duration: 0.18)) {
+                            viewModel.moveCaptureToolbarAction(action, by: -1)
+                        }
+                    } label: {
+                        Image(systemName: "chevron.up")
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .frame(width: 22, height: 22)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.borderless)
+                    .disabled(index == 0)
+                    .help("Move Earlier")
+
+                    Button {
+                        withAnimation(.snappy(duration: 0.18)) {
+                            viewModel.moveCaptureToolbarAction(action, by: 1)
+                        }
+                    } label: {
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .frame(width: 22, height: 22)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.borderless)
+                    .disabled(index == total - 1)
+                    .help("Move Later")
+                }
+
+                Toggle(
+                    "",
+                    isOn: Binding(
+                        get: { viewModel.isCaptureToolbarActionEnabled(action) },
+                        set: { enabled in
+                            withAnimation(.easeOut(duration: 0.14)) {
+                                viewModel.setCaptureToolbarActionEnabled(action, enabled: enabled)
+                            }
+                        }
+                    )
+                )
+                .toggleStyle(.switch)
+                .controlSize(.small)
+                .labelsHidden()
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+        }
+    }
+
+    private func captureToolbarTint(for action: CaptureToolbarAction) -> Color {
+        switch action {
+        case .copy: Color(red: 0.14, green: 0.74, blue: 0.44)
+        case .save: .blue
+        case .pin: .orange
+        case .ocr: .purple
+        case .translate: .blue
+        case .qrCode: .mint
+        case .aiAssistant: DesignTokens.primaryHover
+        case .colorPicker: .cyan
+        case .scrolling: .teal
+        case .recording: .red
+        case .timer: .indigo
+        case .area, .fullscreen, .window: .secondary
         }
     }
 

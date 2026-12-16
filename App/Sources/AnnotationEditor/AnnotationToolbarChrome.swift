@@ -2,15 +2,18 @@ import SwiftUI
 import AnnotationKit
 
 enum AnnotationToolbarChrome {
+    static let toolbarCornerRadius: CGFloat = 14
+
     static func buttonBackground(
         isActive: Bool = false,
         isPrimary: Bool = false,
+        isHovered: Bool = false,
         isEnabled: Bool = true
     ) -> Color {
-        if !isEnabled { return Color.white.opacity(0.06) }
-        if isPrimary { return Color.accentColor.opacity(0.82) }
-        if isActive { return Color.accentColor.opacity(0.45) }
-        return Color.white.opacity(0.10)
+        if !isEnabled { return Color.clear }
+        if isPrimary { return isHovered ? Color.accentColor : Color.accentColor.opacity(0.88) }
+        if isActive { return isHovered ? Color.accentColor.opacity(0.92) : Color.accentColor.opacity(0.78) }
+        return isHovered ? Color.white.opacity(0.13) : Color.clear
     }
 
     static func sizeRange(for tool: AnnotationTool, isFontSizeMode: Bool) -> ClosedRange<CGFloat> {
@@ -66,7 +69,7 @@ extension AnnotationTool {
         case .ellipse: return "circle"
         case .text: return "textformat"
         case .freehand: return "pencil.tip"
-        case .pixelate: return "eye.slash.fill"
+        case .pixelate: return "checkerboard.rectangle"
         case .counter: return "number.circle.fill"
         case .highlighter: return "highlighter"
         case .spotlight: return "flashlight.on.fill"
@@ -93,15 +96,7 @@ extension AnnotationTool {
 extension View {
     func annotationToolbarSurface() -> some View {
         self
-            .background(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(.thinMaterial)
-            )
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .stroke(Color.white.opacity(0.16), lineWidth: 0.5)
-            )
+            .liquidGlassToolbar(cornerRadius: AnnotationToolbarChrome.toolbarCornerRadius)
             .environment(\.colorScheme, .dark)
     }
 }
@@ -109,8 +104,8 @@ extension View {
 struct AnnotationToolbarDivider: View {
     var body: some View {
         Rectangle()
-            .fill(Color.white.opacity(0.16))
-            .frame(width: 1, height: 30)
+            .fill(Color.white.opacity(0.14))
+            .frame(width: 1, height: 22)
     }
 }
 
@@ -129,47 +124,46 @@ struct AnnotationToolGlyph: View {
     }
 }
 
-private struct AnnotationToolbarHoverLabel<Icon: View>: View {
-    let label: String
-    let isHovered: Bool
-    @ViewBuilder let icon: () -> Icon
-
-    var body: some View {
-        VStack(spacing: isHovered ? 1 : 0) {
-            icon()
-                .frame(height: isHovered ? 17 : 38)
-
-            if isHovered {
-                Text(label)
-                    .font(.system(size: 8.5, weight: .semibold))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.68)
-                    .transition(.opacity)
-            }
-        }
-        .foregroundStyle(.white)
-    }
-}
-
 struct AnnotationToolbarToolButton: View {
     let tool: AnnotationTool
     let isActive: Bool
+    var tooltipPlacement: FloatingTooltipPlacement = .below
     let action: () -> Void
 
     @State private var isHovered = false
 
     var body: some View {
-        Button(action: action) {
-            AnnotationToolbarHoverLabel(label: tool.toolbarHoverLabel, isHovered: isHovered) {
-                AnnotationToolGlyph(tool: tool)
-            }
-            .frame(width: 29, height: 38)
-            .background(isActive ? Color.accentColor.opacity(0.45) : Color.white.opacity(0.001))
-            .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        Button {
+            FloatingTooltipController.shared.hide()
+            action()
+        } label: {
+            AnnotationToolGlyph(tool: tool)
+                .foregroundStyle(isActive ? Color.white : Color.white.opacity(isHovered ? 0.96 : 0.80))
+                .frame(width: 32, height: 32)
+                .background(
+                    shape.fill(
+                        AnnotationToolbarChrome.buttonBackground(
+                            isActive: isActive,
+                            isHovered: isHovered
+                        )
+                    )
+                )
+                .overlay(
+                    shape.stroke(
+                        isActive ? Color.white.opacity(0.24) : Color.clear,
+                        lineWidth: 0.5
+                    )
+                )
+                .contentShape(shape)
         }
         .buttonStyle(.plain)
-        .onHover { isHovered = $0 }
-        .help(tool.localizedShortcutHelpTitle)
+        .onHover { hovering in
+            withAnimation(.easeOut(duration: 0.12)) {
+                isHovered = hovering
+            }
+        }
+        .floatingTooltip(tool.localizedShortcutHelpTitle, placement: tooltipPlacement)
     }
 }
 
@@ -177,19 +171,35 @@ struct AnnotationToolbarIconFace: View {
     let systemName: String
     var isActive = false
     var isPrimary = false
+    var isHovered = false
     var isEnabled = true
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
         Image(systemName: systemName)
-            .font(.system(size: 14, weight: .semibold))
-            .foregroundStyle(.white)
-            .frame(width: 30, height: 28)
-            .background(AnnotationToolbarChrome.buttonBackground(
-                isActive: isActive,
-                isPrimary: isPrimary,
-                isEnabled: isEnabled
-            ))
-            .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .font(.system(size: 13.5, weight: .semibold))
+            .foregroundStyle(
+                (isActive || isPrimary)
+                    ? Color.white
+                    : Color.white.opacity(isHovered ? 0.96 : 0.80)
+            )
+            .frame(width: 32, height: 30)
+            .background(
+                shape.fill(
+                    AnnotationToolbarChrome.buttonBackground(
+                        isActive: isActive,
+                        isPrimary: isPrimary,
+                        isHovered: isHovered,
+                        isEnabled: isEnabled
+                    )
+                )
+            )
+            .overlay(
+                shape.stroke(
+                    (isActive || isPrimary) ? Color.white.opacity(0.22) : Color.clear,
+                    lineWidth: 0.5
+                )
+            )
             .opacity(isEnabled ? 1 : 0.35)
     }
 }
@@ -200,20 +210,33 @@ struct AnnotationToolbarIconButton: View {
     var isActive = false
     var isPrimary = false
     var isEnabled = true
+    var tooltipPlacement: FloatingTooltipPlacement = .below
     let action: () -> Void
 
+    @State private var isHovered = false
+
     var body: some View {
-        Button(action: action) {
+        Button {
+            FloatingTooltipController.shared.hide()
+            action()
+        } label: {
             AnnotationToolbarIconFace(
                 systemName: systemName,
                 isActive: isActive,
                 isPrimary: isPrimary,
+                isHovered: isHovered,
                 isEnabled: isEnabled
             )
+            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
         .buttonStyle(.plain)
         .disabled(!isEnabled)
-        .help(help)
+        .onHover { hovering in
+            withAnimation(.easeOut(duration: 0.12)) {
+                isHovered = hovering
+            }
+        }
+        .floatingTooltip(help, placement: tooltipPlacement)
     }
 }
 
@@ -228,22 +251,34 @@ struct AnnotationToolbarSegmentedControl<Option: Hashable, Label: View>: View {
     var body: some View {
         HStack(spacing: 2) {
             ForEach(options, id: \.self) { option in
+                let isSelected = selection == option
+                let itemShape = RoundedRectangle(cornerRadius: 6, style: .continuous)
                 Button {
-                    selection = option
+                    withAnimation(.easeOut(duration: 0.14)) {
+                        selection = option
+                    }
                 } label: {
                     label(option)
-                        .foregroundStyle(.white)
+                        .foregroundStyle(isSelected ? Color.white : Color.white.opacity(0.72))
                         .frame(width: itemWidth, height: 26)
-                        .background(selection == option ? Color.accentColor.opacity(0.48) : Color.white.opacity(0.001))
-                        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        .background(
+                            itemShape.fill(isSelected ? Color.white.opacity(0.18) : Color.clear)
+                        )
+                        .overlay(
+                            itemShape.stroke(isSelected ? Color.white.opacity(0.18) : Color.clear, lineWidth: 0.5)
+                        )
+                        .contentShape(itemShape)
                 }
                 .buttonStyle(.plain)
                 .help(itemHelp(option))
             }
         }
         .padding(2)
-        .background(Color.white.opacity(0.09))
-        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background(Color.black.opacity(0.28), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .stroke(Color.white.opacity(0.10), lineWidth: 0.5)
+        )
         .help(help)
     }
 }
@@ -263,6 +298,25 @@ struct AnnotationToolbarRedactionModeControl: View {
                 .font(.system(size: 11, weight: .semibold))
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
+        }
+    }
+}
+
+struct AnnotationToolbarRedactionShapeControl: View {
+    @Binding var selection: RedactionShape
+
+    var body: some View {
+        AnnotationToolbarSegmentedControl(
+            options: RedactionShape.allCases,
+            selection: $selection,
+            itemWidth: 32,
+            help: "Redaction Shape",
+            itemHelp: { shape in
+                Text(shape == .rectangle ? "Rectangle Redaction" : "Brush Redaction")
+            }
+        ) { shape in
+            Image(systemName: shape == .rectangle ? "rectangle.dashed" : "paintbrush.pointed.fill")
+                .font(.system(size: 12, weight: .semibold))
         }
     }
 }
@@ -314,16 +368,32 @@ struct AnnotationToolbarTextEffects: View {
         @State private var isHovered = false
 
         var body: some View {
+            let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
             Button {
                 isOn.toggle()
             } label: {
-                AnnotationToolbarHoverLabel(label: label, isHovered: isHovered, icon: icon)
-                    .frame(width: 32, height: 38)
-                    .background(AnnotationToolbarChrome.buttonBackground(isActive: isOn))
-                    .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                icon()
+                    .foregroundStyle(isOn ? Color.white : Color.white.opacity(isHovered ? 0.96 : 0.78))
+                    .frame(width: 32, height: 30)
+                    .background(
+                        shape.fill(
+                            AnnotationToolbarChrome.buttonBackground(
+                                isActive: isOn,
+                                isHovered: isHovered
+                            )
+                        )
+                    )
+                    .overlay(
+                        shape.stroke(isOn ? Color.white.opacity(0.22) : Color.clear, lineWidth: 0.5)
+                    )
+                    .contentShape(shape)
             }
             .buttonStyle(.plain)
-            .onHover { isHovered = $0 }
+            .onHover { hovering in
+                withAnimation(.easeOut(duration: 0.12)) {
+                    isHovered = hovering
+                }
+            }
             .help(help)
         }
     }

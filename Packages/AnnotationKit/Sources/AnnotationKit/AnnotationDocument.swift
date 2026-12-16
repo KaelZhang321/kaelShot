@@ -41,6 +41,13 @@ public final class AnnotationDocument {
         selectedObjectID = object.id
     }
 
+    public func addObjects(_ newObjects: [any AnnotationObject]) {
+        guard !newObjects.isEmpty else { return }
+        pushUndo()
+        objects.append(contentsOf: newObjects)
+        selectedObjectID = nil
+    }
+
     public func removeObject(id: ObjectID) {
         pushUndo()
         objects.removeAll { $0.id == id }

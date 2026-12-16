@@ -3,6 +3,75 @@ import CoreGraphics
 
 // MARK: - Enums
 
+public enum AppAppearance: String, CaseIterable, Identifiable, Sendable {
+    case dark
+    case light
+    case system
+
+    public var id: String { rawValue }
+}
+
+public enum AppLanguage: String, CaseIterable, Identifiable, Sendable {
+    case system
+    case zhHans = "zh-Hans"
+    case zhHant = "zh-Hant"
+    case en
+    case ja
+    case ko
+    case de
+    case es
+    case fr
+    case it
+    case ptBR = "pt-BR"
+    case ru
+    case tr
+
+    public var id: String { rawValue }
+
+    /// Native name of each language so users can always recognize their own
+    /// language regardless of the current UI locale.
+    public var nativeDisplayName: String {
+        switch self {
+        case .system: return String(localized: "Follow System")
+        case .zhHans: return "简体中文"
+        case .zhHant: return "繁體中文"
+        case .en: return "English"
+        case .ja: return "日本語"
+        case .ko: return "한국어"
+        case .de: return "Deutsch"
+        case .es: return "Español"
+        case .fr: return "Français"
+        case .it: return "Italiano"
+        case .ptBR: return "Português (Brasil)"
+        case .ru: return "Русский"
+        case .tr: return "Türkçe"
+        }
+    }
+
+    /// Locale identifier written to macOS `AppleLanguages`, or `nil` for `.system`.
+    public var localeIdentifier: String? {
+        self == .system ? nil : rawValue
+    }
+
+    /// SwiftUI `Locale` matching this selection (`.autoupdatingCurrent` for `.system`).
+    public var locale: Locale {
+        if let id = localeIdentifier {
+            return Locale(identifier: id)
+        }
+        return .autoupdatingCurrent
+    }
+
+    /// Syncs macOS `AppleLanguages` in the given `UserDefaults` so AppKit menus,
+    /// alerts, and `String(localized:)` match the user's chosen language on launch.
+    public func syncAppleLanguages(in defaults: UserDefaults = .standard) {
+        if let id = localeIdentifier {
+            defaults.set([id], forKey: "AppleLanguages")
+        } else {
+            defaults.removeObject(forKey: "AppleLanguages")
+        }
+    }
+}
+
 public enum ScreenshotFormat: String, CaseIterable, Sendable {
     case png
     case jpeg
@@ -361,6 +430,112 @@ public final class AppSettings: @unchecked Sendable {
     public var showMenuBarIcon: Bool {
         get { defaults.object(forKey: "showMenuBarIcon") as? Bool ?? true }
         set { defaults.set(newValue, forKey: "showMenuBarIcon") }
+    }
+
+    public var showDockIcon: Bool {
+        get { defaults.object(forKey: "showDockIcon") as? Bool ?? false }
+        set { defaults.set(newValue, forKey: "showDockIcon") }
+    }
+
+    public var appAppearance: AppAppearance {
+        get {
+            guard let raw = defaults.string(forKey: "appAppearance"),
+                  let value = AppAppearance(rawValue: raw) else {
+                return .dark
+            }
+            return value
+        }
+        set {
+            defaults.set(newValue.rawValue, forKey: "appAppearance")
+        }
+    }
+
+    public var hideOwnWindowsOnCapture: Bool {
+        get { defaults.object(forKey: "hideOwnWindowsOnCapture") as? Bool ?? true }
+        set { defaults.set(newValue, forKey: "hideOwnWindowsOnCapture") }
+    }
+
+    public var historyAutoOCRIndex: Bool {
+        get { defaults.object(forKey: "historyAutoOCRIndex") as? Bool ?? true }
+        set { defaults.set(newValue, forKey: "historyAutoOCRIndex") }
+    }
+
+    // MARK: AI Assistant (OpenAI-Compatible)
+
+    public var aiBaseURL: String {
+        get {
+            let stored = defaults.string(forKey: "aiBaseURL")?.trimmingCharacters(in: .whitespacesAndNewlines)
+            return (stored?.isEmpty == false) ? stored! : "https://api.openai.com/v1"
+        }
+        set {
+            defaults.set(newValue.trimmingCharacters(in: .whitespacesAndNewlines), forKey: "aiBaseURL")
+        }
+    }
+
+    public var aiModel: String {
+        get {
+            let stored = defaults.string(forKey: "aiModel")?.trimmingCharacters(in: .whitespacesAndNewlines)
+            return (stored?.isEmpty == false) ? stored! : "gpt-4o-mini"
+        }
+        set {
+            defaults.set(newValue.trimmingCharacters(in: .whitespacesAndNewlines), forKey: "aiModel")
+        }
+    }
+
+    public var aiRedactBeforeSend: Bool {
+        get { defaults.object(forKey: "aiRedactBeforeSend") as? Bool ?? false }
+        set { defaults.set(newValue, forKey: "aiRedactBeforeSend") }
+    }
+
+    public var aiTemperature: Double {
+        get { defaults.object(forKey: "aiTemperature") as? Double ?? 0.3 }
+        set { defaults.set(min(max(newValue, 0.0), 1.5), forKey: "aiTemperature") }
+    }
+
+    public var aiCustomTemplatesJSON: String? {
+        get { defaults.string(forKey: "aiCustomTemplatesJSON") }
+        set { defaults.set(newValue, forKey: "aiCustomTemplatesJSON") }
+    }
+
+    // MARK: Smart Privacy Redaction Rules
+
+    /// Raw `PrivacyFindingKind` values disabled by the user (all enabled by default).
+    public var privacyDisabledKinds: Set<String> {
+        get { Set(defaults.stringArray(forKey: "privacyDisabledKinds") ?? []) }
+        set { defaults.set(Array(newValue).sorted(), forKey: "privacyDisabledKinds") }
+    }
+
+    /// Additional user-defined sensitive keywords (e.g. company/project names, handles)
+    /// to auto-redact locally alongside built-in detectors.
+    public var privacyCustomKeywords: [String] {
+        get { defaults.stringArray(forKey: "privacyCustomKeywords") ?? [] }
+        set {
+            let cleaned = newValue
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+            defaults.set(cleaned, forKey: "privacyCustomKeywords")
+        }
+    }
+
+    // MARK: Workflows
+
+    public var workflowsJSON: String? {
+        get { defaults.string(forKey: "workflowsJSON") }
+        set { defaults.set(newValue, forKey: "workflowsJSON") }
+    }
+
+    public var appLanguage: AppLanguage {
+        get {
+            guard let raw = defaults.string(forKey: "appLanguage"),
+                  let value = AppLanguage(rawValue: raw) else {
+                return .system
+            }
+            return value
+        }
+        set {
+            defaults.set(newValue.rawValue, forKey: "appLanguage")
+            newValue.syncAppleLanguages(in: defaults)
+        }
     }
 
     public var diagnosticLoggingEnabled: Bool {
@@ -742,7 +917,7 @@ public final class AppSettings: @unchecked Sendable {
     }
 
     public var screenshotAutoCopy: Bool {
-        get { defaults.object(forKey: "screenshotAutoCopy") as? Bool ?? false }
+        get { defaults.object(forKey: "screenshotAutoCopy") as? Bool ?? true }
         set { defaults.set(newValue, forKey: "screenshotAutoCopy") }
     }
 
@@ -871,6 +1046,33 @@ public final class AppSettings: @unchecked Sendable {
         set { defaults.set(newValue, forKey: "showMagnifier") }
     }
 
+    // MARK: Pinned Screenshots
+
+    public static let pinCornerRadiusRange: ClosedRange<Double> = 0...24
+    public static let pinDefaultOpacityRange: ClosedRange<Double> = 0.3...1.0
+
+    public var pinCornerRadius: Double {
+        get {
+            let raw = defaults.object(forKey: "pinCornerRadius") as? Double ?? 8
+            return min(max(raw, Self.pinCornerRadiusRange.lowerBound), Self.pinCornerRadiusRange.upperBound)
+        }
+        set {
+            let clamped = min(max(newValue, Self.pinCornerRadiusRange.lowerBound), Self.pinCornerRadiusRange.upperBound)
+            defaults.set(clamped, forKey: "pinCornerRadius")
+        }
+    }
+
+    public var pinDefaultOpacity: Double {
+        get {
+            let raw = defaults.object(forKey: "pinDefaultOpacity") as? Double ?? 1.0
+            return min(max(raw, Self.pinDefaultOpacityRange.lowerBound), Self.pinDefaultOpacityRange.upperBound)
+        }
+        set {
+            let clamped = min(max(newValue, Self.pinDefaultOpacityRange.lowerBound), Self.pinDefaultOpacityRange.upperBound)
+            defaults.set(clamped, forKey: "pinDefaultOpacity")
+        }
+    }
+
     public var lastCaptureSelection: StoredCaptureSelection? {
         get {
             guard let data = defaults.data(forKey: "lastCaptureSelection"),
@@ -886,6 +1088,55 @@ public final class AppSettings: @unchecked Sendable {
                 defaults.removeObject(forKey: "lastCaptureSelection")
             }
         }
+    }
+
+    // MARK: Capture Toolbar Actions
+
+    /// Ordered list of all configurable actions on the All-in-One capture bottom bar.
+    public var captureToolbarOrder: [CaptureToolbarAction] {
+        get {
+            guard let raw = defaults.stringArray(forKey: "captureToolbarOrder") else {
+                return CaptureToolbarAction.defaultOrder
+            }
+            let decoded = raw.compactMap(CaptureToolbarAction.init(rawValue:))
+            return CaptureToolbarAction.normalizedOrder(decoded)
+        }
+        set {
+            let normalized = CaptureToolbarAction.normalizedOrder(newValue)
+            defaults.set(normalized.map(\.rawValue), forKey: "captureToolbarOrder")
+        }
+    }
+
+    /// Actions hidden from the primary capture toolbar row (still accessible in `···`).
+    public var hiddenCaptureToolbarActions: Set<CaptureToolbarAction> {
+        get {
+            guard let raw = defaults.stringArray(forKey: "hiddenCaptureToolbarActions") else {
+                return CaptureToolbarAction.defaultHidden
+            }
+            return Set(raw.compactMap(CaptureToolbarAction.init(rawValue:)))
+        }
+        set {
+            defaults.set(newValue.map(\.rawValue).sorted(), forKey: "hiddenCaptureToolbarActions")
+        }
+    }
+
+    /// Enabled actions rendered directly on the capture bottom bar, in user order.
+    public var visibleCaptureToolbarActions: [CaptureToolbarAction] {
+        let hidden = hiddenCaptureToolbarActions
+        let visible = captureToolbarOrder.filter { !hidden.contains($0) }
+        return visible.isEmpty ? [.copy] : visible
+    }
+
+    /// Remaining unchecked actions placed in the capture bottom bar's overflow menu, in user order.
+    public var overflowCaptureToolbarActions: [CaptureToolbarAction] {
+        let visibleSet = Set(visibleCaptureToolbarActions)
+        return captureToolbarOrder.filter { !visibleSet.contains($0) }
+    }
+
+    /// Restores default toolbar ordering and default favorite selection.
+    public func resetCaptureToolbarActions() {
+        defaults.removeObject(forKey: "captureToolbarOrder")
+        defaults.removeObject(forKey: "hiddenCaptureToolbarActions")
     }
 
     // MARK: Self-Timer
@@ -1030,6 +1281,16 @@ public final class AppSettings: @unchecked Sendable {
     public var ocrDetectLinks: Bool {
         get { defaults.object(forKey: "ocrDetectLinks") as? Bool ?? true }
         set { defaults.set(newValue, forKey: "ocrDetectLinks") }
+    }
+
+    public var ocrInstantCopyToClipboard: Bool {
+        get { defaults.object(forKey: "ocrInstantCopyToClipboard") as? Bool ?? true }
+        set { defaults.set(newValue, forKey: "ocrInstantCopyToClipboard") }
+    }
+
+    public var ocrConvertChineseSymbols: Bool {
+        get { defaults.object(forKey: "ocrConvertChineseSymbols") as? Bool ?? false }
+        set { defaults.set(newValue, forKey: "ocrConvertChineseSymbols") }
     }
 
     public var ocrPrimaryLanguage: String? {

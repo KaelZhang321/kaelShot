@@ -58,6 +58,22 @@ final class PinnedScreenshotWindowPresentationTests: XCTestCase {
         XCTAssertFalse(window.activatesAppWhenShown)
     }
 
+    func testPinAppliesCustomCornerRadiusAndDefaultOpacity() throws {
+        let window = PinnedScreenshotWindow(
+            image: try makeImage(),
+            anchorRect: nil,
+            cornerRadius: 16,
+            defaultOpacity: 0.75,
+            onCopy: {},
+            onSave: {},
+            onDidClose: { _ in }
+        )
+        defer { window.close() }
+
+        XCTAssertEqual(window.alphaValue, 0.75, accuracy: 0.001)
+        XCTAssertEqual(window.contentView?.layer?.cornerRadius ?? -1, 16, accuracy: 0.001)
+    }
+
     private func makeImage() throws -> CGImage {
         let context = try XCTUnwrap(CGContext(
             data: nil,

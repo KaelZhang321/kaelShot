@@ -145,6 +145,65 @@ struct RedactionObjectTests {
         #expect(sampled.r < 100)
         #expect(sampled.b < 100)
     }
+
+    @Test("Pixelate render cache invalidates cleanly when rect moves or blockSize changes")
+    func pixelateRenderCacheInvalidatesOnMutation() throws {
+        let source = try makeQuadrantImage(width: 16, height: 16)
+        let redaction = PixelateObject(
+            rect: CGRect(x: 0, y: 0, width: 8, height: 8),
+            blockSize: 4,
+            mode: .pixelate
+        )
+
+        // First render (top-left = red) populates cache
+        let first = try #require(AnnotationRenderer.render(sourceImage: source, objects: [redaction]))
+        let firstSample = sampleRGBA(first, x: 3, y: 3)
+        #expect(firstSample.r > 200)
+        #expect(firstSample.g < 80)
+
+        // Second identical render hits cache and stays identical
+        let repeated = try #require(AnnotationRenderer.render(sourceImage: source, objects: [redaction]))
+        #expect(sampleRGBA(repeated, x: 3, y: 3) == firstSample)
+
+        // Moving rect into top-right (green) must invalidate cache and reflect green pixels
+        redaction.move(by: CGSize(width: 8, height: 0))
+        let moved = try #require(AnnotationRenderer.render(sourceImage: source, objects: [redaction]))
+        let movedSample = sampleRGBA(moved, x: 11, y: 3)
+        #expect(movedSample.g > 180)
+        #expect(movedSample.r < 100)
+    }
+
+    @Test("Brush redaction masks pixels strictly along the stroke path and supports hitTest/move/copy")
+    func brushRedactionMasksAlongStrokePath() throws {
+        let source = try makeTestImage(width: 64, height: 64, color: CGColor(gray: 1, alpha: 1))
+        let brush = PixelateObject(
+            strokePoints: [CGPoint(x: 12, y: 12), CGPoint(x: 52, y: 52)],
+            brushWidth: 10,
+            blockSize: 8,
+            mode: .solid
+        )
+        brush.style = StrokeStyle(color: .black, lineWidth: 1, opacity: 1)
+
+        #expect(brush.isBrushStroke)
+        #expect(brush.hitTest(point: CGPoint(x: 32, y: 32), threshold: 2))
+        // Far off the diagonal inside the bounding box should NOT hit
+        #expect(!brush.hitTest(point: CGPoint(x: 52, y: 12), threshold: 2))
+
+        let rendered = try #require(AnnotationRenderer.render(sourceImage: source, objects: [brush]))
+        // On the stroke centerline -> solid black
+        #expect(sampleRGBA(rendered, x: 32, y: 32) == RGBA(r: 0, g: 0, b: 0, a: 255))
+        // Opposite corner inside bounding rect but outside stroke -> untouched white
+        #expect(sampleRGBA(rendered, x: 52, y: 12) == RGBA(r: 255, g: 255, b: 255, a: 255))
+
+        // Copy & move preserve stroke points
+        let copied = try #require(brush.copy() as? PixelateObject)
+        #expect(copied.isBrushStroke)
+        #expect(copied.brushWidth == 10)
+        #expect(copied.strokePoints == brush.strokePoints)
+
+        copied.move(by: CGSize(width: 5, height: -4))
+        #expect(copied.strokePoints?.first == CGPoint(x: 17, y: 8))
+    }
 }
 
 private struct RGBA: Equatable {

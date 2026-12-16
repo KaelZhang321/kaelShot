@@ -7,7 +7,15 @@ import OCRKit
 final class OCROverlayWindow: NSPanel {
     var onClose: (() -> Void)?
 
-    init(image: CGImage, regions: [TextRegion], anchorScreen: NSScreen? = nil) {
+    init(
+        image: CGImage,
+        regions: [TextRegion],
+        keepLineBreaks: Bool = true,
+        convertChineseSymbols: Bool = false,
+        anchorScreen: NSScreen? = nil,
+        locale: Locale = .current,
+        onTranslate: ((String) -> Void)? = nil
+    ) {
         // Pick the screen the capture came from, not the primary by default.
         // `NSWindow.center()` centers within the window's *current* screen,
         // which for a freshly-constructed window is the primary — so relying
@@ -28,22 +36,30 @@ final class OCROverlayWindow: NSPanel {
         )
 
         self.level = .floating
-        self.title = "OCR — Text Recognition"
+        self.title = String(localized: "OCR — Text Recognition")
         self.isMovableByWindowBackground = false
+        self.hidesOnDeactivate = false
+        self.isReleasedWhenClosed = false
+        self.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         self.minSize = NSSize(width: 600, height: 400)
 
         let view = OCROverlayView(
             image: image,
             regions: regions,
+            initialKeepLineBreaks: keepLineBreaks,
+            initialConvertChineseSymbols: convertChineseSymbols,
+            onTranslate: onTranslate,
             onClose: { [weak self] in
                 self?.close()
             }
         )
+        .environment(\.locale, locale)
 
         self.contentView = NSHostingView(rootView: view)
     }
 
     func show() {
+        orderFrontRegardless()
         NSApp.activate(ignoringOtherApps: true)
         makeKeyAndOrderFront(nil)
     }

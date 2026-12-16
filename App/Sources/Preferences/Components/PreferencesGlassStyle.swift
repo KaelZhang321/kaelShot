@@ -1,98 +1,55 @@
+import AppKit
 import SwiftUI
 
-extension View {
-    @ViewBuilder
-    func preferencesGlassCard(cornerRadius: CGFloat = 8) -> some View {
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+/// Layered solid sidebar backdrop aligned with Kael Shot Design Tokens (`#17191F` dark / `#F0F2F5` light).
+struct PreferencesSidebarBackdrop: View {
+    var body: some View {
+        DesignTokens.sidebarBackground
+    }
+}
 
-#if compiler(>=6.2)
-        if #available(macOS 26.0, *) {
-            self
-                .glassEffect(.regular.tint(Color.white.opacity(0.04)), in: shape)
-                .overlay(
-                    shape.stroke(Color.white.opacity(0.10), lineWidth: 0.5)
-                )
-        } else {
-            self
-                .background(Color.white.opacity(0.04), in: shape)
-                .overlay(
-                    shape.stroke(Color.white.opacity(0.08), lineWidth: 0.5)
-                )
-        }
-#else
+extension View {
+    /// Clean, high-contrast solid card surface (`#1C1F27` dark / `#FFFFFF` light) with 1px token border.
+    @ViewBuilder
+    func preferencesGlassCard(cornerRadius: CGFloat = DesignTokens.Radius.lg) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         self
-            .background(Color.white.opacity(0.04), in: shape)
+            .background(DesignTokens.cardBackground, in: shape)
             .overlay(
-                shape.stroke(Color.white.opacity(0.08), lineWidth: 0.5)
+                shape.stroke(DesignTokens.border, lineWidth: 0.75)
             )
-#endif
+            .shadow(color: Color.black.opacity(0.08), radius: 4, x: 0, y: 1)
     }
 
+    /// Subtle Indigo `#6366F1` selection pill for sidebar navigation rows.
     @ViewBuilder
     func preferencesSidebarSelectionBackground(isSelected: Bool, isHovered: Bool) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
-
-#if compiler(>=6.2)
-        if #available(macOS 26.0, *), isSelected || isHovered {
-            self
-                .background(
-                    shape.fill(Color.white.opacity(isSelected ? 0.06 : 0.03))
-                )
-                .glassEffect(
-                    .regular.tint(Color.white.opacity(isSelected ? 0.08 : 0.04)).interactive(),
-                    in: shape
-                )
-        } else {
-            self
-                .background(
-                    shape.fill(
-                        isSelected ? Color.white.opacity(0.12) :
-                        isHovered ? Color.white.opacity(0.08) : Color.clear
-                    )
-                )
-        }
-#else
+        let shape = RoundedRectangle(cornerRadius: DesignTokens.Radius.md, style: .continuous)
         self
             .background(
                 shape.fill(
-                    isSelected ? Color.white.opacity(0.12) :
-                    isHovered ? Color.white.opacity(0.08) : Color.clear
+                    isSelected ? DesignTokens.primary.opacity(0.18) :
+                    isHovered ? DesignTokens.hoverBackground : Color.clear
                 )
-            )
-#endif
-    }
-
-    @ViewBuilder
-    func preferencesGlassActionBackground(isHovered: Bool) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 5, style: .continuous)
-
-#if compiler(>=6.2)
-        if #available(macOS 26.0, *) {
-            self
-                .background(
-                    shape.fill(Color.white.opacity(isHovered ? 0.05 : 0.025))
-                )
-                .glassEffect(.regular.tint(Color.white.opacity(0.05)).interactive(), in: shape)
-                .overlay(
-                    shape.stroke(Color.white.opacity(0.10), lineWidth: 0.5)
-                )
-        } else {
-            self
-                .background(
-                    shape.fill(isHovered ? Color.white.opacity(0.1) : Color.white.opacity(0.05))
-                )
-                .overlay(
-                    shape.stroke(Color.white.opacity(0.12), lineWidth: 0.5)
-                )
-        }
-#else
-        self
-            .background(
-                shape.fill(isHovered ? Color.white.opacity(0.1) : Color.white.opacity(0.05))
             )
             .overlay(
-                shape.stroke(Color.white.opacity(0.12), lineWidth: 0.5)
+                shape.stroke(
+                    isSelected ? DesignTokens.primary.opacity(0.40) : Color.clear,
+                    lineWidth: 0.75
+                )
             )
-#endif
+    }
+
+    /// Clean rounded action button backdrop used in Settings rows.
+    @ViewBuilder
+    func preferencesGlassActionBackground(isHovered: Bool) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
+        self
+            .background(
+                shape.fill(isHovered ? DesignTokens.hoverBackground : DesignTokens.elevatedSurface)
+            )
+            .overlay(
+                shape.stroke(DesignTokens.border, lineWidth: 0.75)
+            )
     }
 }

@@ -7,7 +7,13 @@ import SwiftUI
 final class ToastWindow: NSPanel {
     private var dismissTimer: Timer?
 
-    init(message: String, icon: String = "checkmark.circle.fill", iconColor: NSColor = .systemGreen, screen: NSScreen? = nil) {
+    init(
+        message: String,
+        icon: String = "checkmark.circle.fill",
+        iconColor: NSColor = .systemGreen,
+        screen: NSScreen? = nil,
+        level: NSWindow.Level = .statusBar
+    ) {
         // The hosting view sizes the panel to its content, so center on that size.
         let hostingView = NSHostingView(rootView: ToastView(message: message, icon: icon, iconColor: Color(nsColor: iconColor)))
         let windowWidth = hostingView.fittingSize.width
@@ -25,25 +31,27 @@ final class ToastWindow: NSPanel {
             defer: false
         )
 
-        self.level = .floating
+        self.level = level
         self.isOpaque = false
         self.backgroundColor = .clear
         self.hasShadow = false
-        self.collectionBehavior = [.canJoinAllSpaces, .transient]
+        self.hidesOnDeactivate = false
+        self.ignoresMouseEvents = true
+        self.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
         self.isMovableByWindowBackground = false
         self.animationBehavior = .utilityWindow
 
         self.contentView = hostingView
     }
 
-    func show(autoDismissAfter: TimeInterval = 1.5) {
+    func show(autoDismissAfter: TimeInterval = 2.0) {
         let finalFrame = frame
         var startFrame = finalFrame
         startFrame.origin.y -= 20
         setFrame(startFrame, display: false)
         alphaValue = 0
 
-        makeKeyAndOrderFront(nil)
+        orderFrontRegardless()
 
         NSAnimationContext.runAnimationGroup { ctx in
             ctx.duration = 0.35
@@ -65,8 +73,10 @@ final class ToastWindow: NSPanel {
         NSAnimationContext.runAnimationGroup({ ctx in
             ctx.duration = 0.25
             self.animator().alphaValue = 0
-        }, completionHandler: {
-            self.orderOut(nil)
+        }, completionHandler: { [weak self] in
+            Task { @MainActor in
+                self?.orderOut(nil)
+            }
         })
     }
 }
@@ -88,9 +98,8 @@ private struct ToastView: View {
         .fixedSize()
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
-        .background(.ultraThinMaterial)
-        .clipShape(Capsule())
-        .shadow(color: .black.opacity(0.2), radius: 8, y: 4)
+        .liquidGlassCapsule()
+        .shadow(color: .black.opacity(0.18), radius: 12, y: 5)
         .padding(12)
     }
 }

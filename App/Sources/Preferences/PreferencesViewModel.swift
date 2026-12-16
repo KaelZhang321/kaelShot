@@ -9,12 +9,17 @@ import TranslationKit
 final class PreferencesViewModel {
     private let settings: AppSettings
     private let permissionManager: PermissionManager
+    let pluginCoordinator: PluginCoordinator?
+    let workflowCoordinator: WorkflowCoordinator?
+    let historyCoordinator: HistoryCoordinator?
 
     private(set) var screenRecordingGranted: Bool = false
     private(set) var accessibilityGranted: Bool = false
     private(set) var inputMonitoringGranted: Bool = false
     private(set) var cameraGranted: Bool = false
     private(set) var microphoneGranted: Bool = false
+    private(set) var languageChangedRequiresRelaunch: Bool = false
+    private let initialAppLanguage: AppLanguage
 
     private static let filenamePreviewDate: Date = {
         var components = DateComponents()
@@ -29,12 +34,160 @@ final class PreferencesViewModel {
         return components.date ?? Date(timeIntervalSince1970: 0)
     }()
 
-    init(settings: AppSettings, permissionManager: PermissionManager) {
+    init(
+        settings: AppSettings,
+        permissionManager: PermissionManager,
+        pluginCoordinator: PluginCoordinator? = nil,
+        workflowCoordinator: WorkflowCoordinator? = nil,
+        historyCoordinator: HistoryCoordinator? = nil
+    ) {
         self.settings = settings
         self.permissionManager = permissionManager
+        self.pluginCoordinator = pluginCoordinator
+        self.workflowCoordinator = workflowCoordinator
+        self.historyCoordinator = historyCoordinator
+        self.initialAppLanguage = settings.appLanguage
     }
 
     // MARK: General
+    var appAppearance: AppAppearance {
+        get {
+            access(keyPath: \.appAppearance)
+            return settings.appAppearance
+        }
+        set {
+            withMutation(keyPath: \.appAppearance) {
+                settings.appAppearance = newValue
+            }
+            NotificationCenter.default.post(name: .appAppearanceChanged, object: nil)
+        }
+    }
+
+    var hideOwnWindowsOnCapture: Bool {
+        get {
+            access(keyPath: \.hideOwnWindowsOnCapture)
+            return settings.hideOwnWindowsOnCapture
+        }
+        set {
+            withMutation(keyPath: \.hideOwnWindowsOnCapture) {
+                settings.hideOwnWindowsOnCapture = newValue
+            }
+        }
+    }
+
+    var historyAutoOCRIndex: Bool {
+        get {
+            access(keyPath: \.historyAutoOCRIndex)
+            return settings.historyAutoOCRIndex
+        }
+        set {
+            withMutation(keyPath: \.historyAutoOCRIndex) {
+                settings.historyAutoOCRIndex = newValue
+            }
+        }
+    }
+
+    // MARK: AI Assistant
+    var aiBaseURL: String {
+        get {
+            access(keyPath: \.aiBaseURL)
+            return settings.aiBaseURL
+        }
+        set {
+            withMutation(keyPath: \.aiBaseURL) {
+                settings.aiBaseURL = newValue
+            }
+        }
+    }
+
+    var aiModel: String {
+        get {
+            access(keyPath: \.aiModel)
+            return settings.aiModel
+        }
+        set {
+            withMutation(keyPath: \.aiModel) {
+                settings.aiModel = newValue
+            }
+        }
+    }
+
+    var aiRedactBeforeSend: Bool {
+        get {
+            access(keyPath: \.aiRedactBeforeSend)
+            return settings.aiRedactBeforeSend
+        }
+        set {
+            withMutation(keyPath: \.aiRedactBeforeSend) {
+                settings.aiRedactBeforeSend = newValue
+            }
+        }
+    }
+
+    var aiTemperature: Double {
+        get {
+            access(keyPath: \.aiTemperature)
+            return settings.aiTemperature
+        }
+        set {
+            withMutation(keyPath: \.aiTemperature) {
+                settings.aiTemperature = newValue
+            }
+        }
+    }
+
+    var privacyDisabledKinds: Set<String> {
+        get {
+            access(keyPath: \.privacyDisabledKinds)
+            return settings.privacyDisabledKinds
+        }
+        set {
+            withMutation(keyPath: \.privacyDisabledKinds) {
+                settings.privacyDisabledKinds = newValue
+            }
+        }
+    }
+
+    var privacyCustomKeywords: [String] {
+        get {
+            access(keyPath: \.privacyCustomKeywords)
+            return settings.privacyCustomKeywords
+        }
+        set {
+            withMutation(keyPath: \.privacyCustomKeywords) {
+                settings.privacyCustomKeywords = newValue
+            }
+        }
+    }
+
+    var aiCustomTemplatesJSON: String? {
+        get {
+            access(keyPath: \.aiCustomTemplatesJSON)
+            return settings.aiCustomTemplatesJSON
+        }
+        set {
+            withMutation(keyPath: \.aiCustomTemplatesJSON) {
+                settings.aiCustomTemplatesJSON = newValue
+            }
+        }
+    }
+
+    var appLanguage: AppLanguage {
+        get {
+            access(keyPath: \.appLanguage)
+            return settings.appLanguage
+        }
+        set {
+            withMutation(keyPath: \.appLanguage) {
+                settings.appLanguage = newValue
+            }
+            languageChangedRequiresRelaunch = (newValue != initialAppLanguage)
+        }
+    }
+
+    var appLocale: Locale {
+        appLanguage.locale
+    }
     var playShutterSound: Bool {
         get {
             access(keyPath: \.playShutterSound)
@@ -56,6 +209,18 @@ final class PreferencesViewModel {
                 settings.showMenuBarIcon = newValue
             }
             NotificationCenter.default.post(name: .menuBarVisibilityChanged, object: nil)
+        }
+    }
+    var showDockIcon: Bool {
+        get {
+            access(keyPath: \.showDockIcon)
+            return settings.showDockIcon
+        }
+        set {
+            withMutation(keyPath: \.showDockIcon) {
+                settings.showDockIcon = newValue
+            }
+            NotificationCenter.default.post(name: .dockIconVisibilityChanged, object: nil)
         }
     }
     var diagnosticLoggingEnabled: Bool {
@@ -363,6 +528,73 @@ final class PreferencesViewModel {
         }
     }
 
+    // MARK: Capture Toolbar Actions
+
+    var captureToolbarOrder: [CaptureToolbarAction] {
+        get {
+            access(keyPath: \.captureToolbarOrder)
+            return settings.captureToolbarOrder
+        }
+        set {
+            withMutation(keyPath: \.captureToolbarOrder) {
+                settings.captureToolbarOrder = newValue
+            }
+        }
+    }
+
+    var hiddenCaptureToolbarActions: Set<CaptureToolbarAction> {
+        get {
+            access(keyPath: \.hiddenCaptureToolbarActions)
+            return settings.hiddenCaptureToolbarActions
+        }
+        set {
+            withMutation(keyPath: \.hiddenCaptureToolbarActions) {
+                settings.hiddenCaptureToolbarActions = newValue
+            }
+        }
+    }
+
+    var visibleCaptureToolbarActions: [CaptureToolbarAction] {
+        _ = captureToolbarOrder
+        _ = hiddenCaptureToolbarActions
+        return settings.visibleCaptureToolbarActions
+    }
+
+    func isCaptureToolbarActionEnabled(_ action: CaptureToolbarAction) -> Bool {
+        !hiddenCaptureToolbarActions.contains(action)
+    }
+
+    func setCaptureToolbarActionEnabled(_ action: CaptureToolbarAction, enabled: Bool) {
+        var hidden = hiddenCaptureToolbarActions
+        if enabled {
+            hidden.remove(action)
+        } else {
+            // Keep at least one action visible on the capture bar.
+            let remainingVisible = captureToolbarOrder.filter { $0 != action && !hidden.contains($0) }
+            guard !remainingVisible.isEmpty else { return }
+            hidden.insert(action)
+        }
+        hiddenCaptureToolbarActions = hidden
+    }
+
+    func moveCaptureToolbarAction(_ action: CaptureToolbarAction, by offset: Int) {
+        var order = captureToolbarOrder
+        guard let index = order.firstIndex(of: action) else { return }
+        let target = max(0, min(order.count - 1, index + offset))
+        guard target != index else { return }
+        order.remove(at: index)
+        order.insert(action, at: target)
+        captureToolbarOrder = order
+    }
+
+    func resetCaptureToolbarActions() {
+        withMutation(keyPath: \.captureToolbarOrder) {
+            withMutation(keyPath: \.hiddenCaptureToolbarActions) {
+                settings.resetCaptureToolbarActions()
+            }
+        }
+    }
+
     // MARK: Recording
     var recordingFormat: RecordingFormat {
         get {
@@ -646,6 +878,30 @@ final class PreferencesViewModel {
         )
     }
 
+    // MARK: Pinned Screenshots
+    var pinCornerRadius: Double {
+        get {
+            access(keyPath: \.pinCornerRadius)
+            return settings.pinCornerRadius
+        }
+        set {
+            withMutation(keyPath: \.pinCornerRadius) {
+                settings.pinCornerRadius = newValue
+            }
+        }
+    }
+    var pinDefaultOpacity: Double {
+        get {
+            access(keyPath: \.pinDefaultOpacity)
+            return settings.pinDefaultOpacity
+        }
+        set {
+            withMutation(keyPath: \.pinDefaultOpacity) {
+                settings.pinDefaultOpacity = newValue
+            }
+        }
+    }
+
     // MARK: OCR
     var ocrKeepLineBreaks: Bool {
         get {
@@ -666,6 +922,28 @@ final class PreferencesViewModel {
         set {
             withMutation(keyPath: \.ocrDetectLinks) {
                 settings.ocrDetectLinks = newValue
+            }
+        }
+    }
+    var ocrInstantCopyToClipboard: Bool {
+        get {
+            access(keyPath: \.ocrInstantCopyToClipboard)
+            return settings.ocrInstantCopyToClipboard
+        }
+        set {
+            withMutation(keyPath: \.ocrInstantCopyToClipboard) {
+                settings.ocrInstantCopyToClipboard = newValue
+            }
+        }
+    }
+    var ocrConvertChineseSymbols: Bool {
+        get {
+            access(keyPath: \.ocrConvertChineseSymbols)
+            return settings.ocrConvertChineseSymbols
+        }
+        set {
+            withMutation(keyPath: \.ocrConvertChineseSymbols) {
+                settings.ocrConvertChineseSymbols = newValue
             }
         }
     }
@@ -792,7 +1070,7 @@ final class PreferencesViewModel {
     func requestPermission(_ kind: PermissionKind) async {
         switch kind {
         case .screenRecording:
-            permissionManager.openSettings(for: kind)
+            await permissionManager.requestScreenRecordingPermission()
         case .accessibility:
             permissionManager.requestAccessibilityPermission()
             permissionManager.openSettings(for: kind)
@@ -805,6 +1083,10 @@ final class PreferencesViewModel {
             await permissionManager.requestMicrophonePermission()
         }
         updatePermissionSnapshot()
+    }
+
+    func relaunchApplication() {
+        PermissionManager.relaunchApplication()
     }
 
     func openPermissionSettings(_ kind: PermissionKind) {

@@ -31,7 +31,14 @@ enum OCRProcessFallback {
             languages: languages,
             level: level,
             detectURLs: detectURLs,
-            run: TextRecognizer.recognize,
+            run: { image, languages, level, detectURLs in
+                try await TextRecognizer.recognize(
+                    image: image,
+                    languages: languages,
+                    level: level,
+                    detectURLs: detectURLs
+                )
+            },
             retry: recognizeInFreshProcess,
             router: router
         )
@@ -64,7 +71,8 @@ enum OCRProcessFallback {
     /// shortcuts.
     static func runHelperIfRequested() -> Bool {
         let arguments = CommandLine.arguments
-        guard arguments.count == 6, arguments[1] == helperArgument,
+        guard (arguments.count == 6 || arguments.count == 7),
+              arguments[1] == helperArgument,
               let inputURL = URL(string: arguments[2]),
               let outputURL = URL(string: arguments[3]),
               let level = recognitionLevel(for: arguments[4]) else {
@@ -72,6 +80,14 @@ enum OCRProcessFallback {
         }
 
         let detectURLs = arguments[5] == "1"
+        let languages: [String]? = if arguments.count == 7, arguments[6] != "-" {
+            arguments[6]
+                .split(separator: ",")
+                .map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+        } else {
+            nil
+        }
         let semaphore = DispatchSemaphore(value: 0)
         let exitCode = ExitCodeBox()
 
@@ -80,7 +96,7 @@ enum OCRProcessFallback {
             do {
                 let regions = try await recognizeImageFile(
                     at: inputURL,
-                    languages: nil,
+                    languages: languages?.isEmpty == false ? languages : nil,
                     level: level,
                     detectURLs: detectURLs
                 )
@@ -101,10 +117,6 @@ enum OCRProcessFallback {
         level: RecognitionLevel,
         detectURLs: Bool
     ) throws -> [TextRegion] {
-        // The helper intentionally mirrors automatic language detection. The
-        // current app callers do not supply an explicit language list; fail
-        // closed rather than silently producing a different recognition mode.
-        guard languages == nil else { throw OCRProcessFallbackError.explicitLanguagesUnsupported }
         guard let executableURL = Bundle.main.executableURL else {
             throw OCRProcessFallbackError.executableNotFound
         }
@@ -118,6 +130,10 @@ enum OCRProcessFallback {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try writePNG(image, to: inputURL)
 
+        let languagesArgument = (languages?.isEmpty == false)
+            ? languages!.joined(separator: ",")
+            : "-"
+
         let process = Process()
         process.executableURL = executableURL
         process.arguments = [
@@ -125,7 +141,8 @@ enum OCRProcessFallback {
             inputURL.absoluteString,
             outputURL.absoluteString,
             level == .fast ? "fast" : "accurate",
-            detectURLs ? "1" : "0"
+            detectURLs ? "1" : "0",
+            languagesArgument
         ]
         try process.run()
         process.waitUntilExit()

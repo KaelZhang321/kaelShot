@@ -152,6 +152,7 @@ private struct InlineAnnotationEditorView: View {
     @AppStorage("annotationCounterSize") private var savedCounterSize: Double = 20
     @AppStorage("annotationHighlighterWidth") private var savedHighlighterWidth: Double = 20
     @AppStorage("annotationRedactionMode") private var redactionMode: RedactionMode = .pixelate
+    @AppStorage("annotationRedactionShape") private var redactionShape: RedactionShape = .rectangle
     @AppStorage("annotationTextFontSize") private var savedTextFontSize: Double = 48
     @AppStorage("annotationStrokePattern") private var savedStrokePattern: StrokePattern = .solid
     @AppStorage("annotationTextFillEnabled") private var textFillEnabled: Bool = false
@@ -293,6 +294,7 @@ private struct InlineAnnotationEditorView: View {
             currentTool: currentTool,
             currentStyle: currentStyle,
             redactionMode: redactionMode,
+            redactionShape: redactionShape,
             textFontSize: effectiveTextFontSize,
             textFillColor: textFillColor,
             textOutlineColor: textOutlineColor,
@@ -348,6 +350,7 @@ private struct InlineAnnotationEditorView: View {
             textOutlineEnabled: $textOutlineEnabled,
             textStrokeEnabled: $textStrokeEnabled,
             redactionMode: $redactionMode,
+            redactionShape: $redactionShape,
             isEditingText: isEditingText,
             canUndo: document.canUndo,
             canRedo: document.canRedo,
@@ -648,6 +651,7 @@ private struct InlineAnnotationToolbar: View {
     @Binding var textOutlineEnabled: Bool
     @Binding var textStrokeEnabled: Bool
     @Binding var redactionMode: RedactionMode
+    @Binding var redactionShape: RedactionShape
 
     let isEditingText: Bool
     let canUndo: Bool
@@ -706,13 +710,8 @@ private struct InlineAnnotationToolbar: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .background(.regularMaterial)
-        .clipShape(RoundedRectangle(cornerRadius: 14))
-        .overlay(
-            RoundedRectangle(cornerRadius: 14)
-                .stroke(Color.white.opacity(0.18), lineWidth: 0.5)
-        )
-        .shadow(color: .black.opacity(0.32), radius: 18, y: 8)
+        .liquidGlassToolbar(cornerRadius: 18)
+        .shadow(color: .black.opacity(0.28), radius: 18, y: 8)
         .environment(\.colorScheme, .dark)
     }
 
@@ -734,6 +733,8 @@ private struct InlineAnnotationToolbar: View {
                 .labelsHidden()
                 .frame(width: 168)
                 .help("Redaction Mode")
+
+                AnnotationToolbarRedactionShapeControl(selection: $redactionShape)
             }
 
             if currentTool == .arrow || currentTool == .line {

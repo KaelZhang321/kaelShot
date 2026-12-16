@@ -13,7 +13,7 @@ struct CloudShareSettingsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
             Text("Cloud Share")
-                .font(.system(size: 20, weight: .bold))
+                .font(.system(size: 22, weight: .bold))
 
             if viewModel.isCloudShareConfigured {
                 configuredView

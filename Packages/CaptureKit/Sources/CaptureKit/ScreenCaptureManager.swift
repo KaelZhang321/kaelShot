@@ -43,6 +43,98 @@ public enum ScreenCaptureManager {
         )
     }
 
+    /// Captures every active display concurrently using ScreenCaptureKit,
+    /// optionally excluding specific window IDs (such as Quick Access previews).
+    /// Preferred over the obsoleted `CGDisplayCreateImage` API on macOS 15+.
+    public static func captureAllDisplays(
+        excludingWindowIDs: Set<CGWindowID> = [],
+        showsCursor: Bool = false
+    ) async throws -> [CGDirectDisplayID: CGImage] {
+        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        let excludedWindows = content.windows.filter { excludingWindowIDs.contains($0.windowID) }
+
+        var images: [CGDirectDisplayID: CGImage] = [:]
+        images.reserveCapacity(content.displays.count)
+
+        for display in content.displays {
+            let filter = SCContentFilter(display: display, excludingWindows: excludedWindows)
+            let config = SCStreamConfiguration()
+            let scaleFactor = CGFloat(filter.pointPixelScale)
+            config.width = max(1, Int((CGFloat(display.width) * scaleFactor).rounded()))
+            config.height = max(1, Int((CGFloat(display.height) * scaleFactor).rounded()))
+            config.captureResolution = .best
+            config.showsCursor = showsCursor
+
+            let image = try await SCScreenshotManager.captureImage(
+                contentFilter: filter,
+                configuration: config
+            )
+            images[display.displayID] = image
+        }
+
+        return images
+    }
+
+    /// Returns `true` when an image is completely black, transparent, or a
+    /// uniform dark denied-capture placeholder (such as macOS's solid `#2D2D31`
+    /// fallback frame when Screen Recording access is missing/stale) across a
+    /// 16x16 sample grid — guards against presenting a black/dark freeze backdrop.
+    public static func isVisuallyBlankOrBlack(_ image: CGImage) -> Bool {
+        guard image.width > 0, image.height > 0 else { return true }
+        let sampleW = min(16, image.width)
+        let sampleH = min(16, image.height)
+        var pixels = [UInt8](repeating: 0, count: sampleW * sampleH * 4)
+
+        guard let ctx = CGContext(
+            data: &pixels,
+            width: sampleW,
+            height: sampleH,
+            bitsPerComponent: 8,
+            bytesPerRow: sampleW * 4,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else {
+            return true
+        }
+
+        ctx.interpolationQuality = .low
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: sampleW, height: sampleH))
+
+        var hasVisibleNonBlackPixel = false
+        var minR: UInt8 = 255
+        var maxR: UInt8 = 0
+        var minG: UInt8 = 255
+        var maxG: UInt8 = 0
+        var minB: UInt8 = 255
+        var maxB: UInt8 = 0
+
+        for i in stride(from: 0, to: pixels.count, by: 4) {
+            let r = pixels[i]
+            let g = pixels[i + 1]
+            let b = pixels[i + 2]
+            let a = pixels[i + 3]
+            if a > 4 && (r > 2 || g > 2 || b > 2) {
+                hasVisibleNonBlackPixel = true
+            }
+            minR = min(minR, r); maxR = max(maxR, r)
+            minG = min(minG, g); maxG = max(maxG, g)
+            minB = min(minB, b); maxB = max(maxB, b)
+        }
+
+        guard hasVisibleNonBlackPixel else {
+            return true
+        }
+
+        // macOS can return a completely uniform dark charcoal frame (e.g. RGB
+        // 45,45,49 / #2D2D31 in Display P3, which converts up to ~75 in DeviceRGB)
+        // when capture is denied or compositor output is unavailable. A real
+        // desktop frame always has visual variation across windows, menu bar,
+        // or wallpaper; reject uniform dark frames.
+        let isUniform = (maxR - minR <= 3) && (maxG - minG <= 3) && (maxB - minB <= 3)
+        let isDark = max(maxR, max(maxG, maxB)) < 96
+        return isUniform && isDark
+    }
+
     // MARK: - Window Capture
 
     public static func captureWindow(
@@ -137,6 +229,8 @@ public enum ScreenCaptureManager {
             throw CaptureError.captureFailed("No windows selected")
         }
 
+        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
+
         var layers: [MultiWindowCompositor.Layer] = []
         layers.reserveCapacity(windowIDs.count)
         var displayID = CGMainDisplayID()
@@ -144,6 +238,7 @@ public enum ScreenCaptureManager {
         for windowID in windowIDs {
             let result = try await captureWindowForMultiComposite(
                 windowID: windowID,
+                content: content,
                 showsCursor: showsCursor
             )
             layers.append(MultiWindowCompositor.Layer(image: result.image, frame: result.captureRect))
@@ -171,10 +266,9 @@ public enum ScreenCaptureManager {
     /// `SCWindow.frame` for layout).
     private static func captureWindowForMultiComposite(
         windowID: CGWindowID,
+        content: SCShareableContent,
         showsCursor: Bool
     ) async throws -> CaptureResult {
-        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
-
         guard let scWindow = content.windows.first(where: { $0.windowID == windowID }) else {
             throw CaptureError.windowNotFound(windowID)
         }
@@ -272,17 +366,26 @@ public enum ScreenCaptureManager {
         showsCursor: Bool = false
     ) async throws -> CaptureResult {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
-        guard let display = content.displays.first(where: { $0.displayID == displayID }) else {
+        guard let display = content.displays.first(where: { $0.displayID == displayID })
+            ?? content.displays.first(where: { $0.displayID == CGMainDisplayID() })
+            ?? content.displays.first else {
             throw CaptureError.noDisplayFound
+        }
+
+        let displayBounds = CGRect(x: 0, y: 0, width: display.frame.width, height: display.frame.height)
+        let clampedRect = rect.standardized.intersection(displayBounds)
+        guard !clampedRect.isNull, !clampedRect.isEmpty else {
+            throw CaptureError.captureFailed("Capture area is outside the target display")
         }
 
         let filter = SCContentFilter(display: display, excludingWindows: [])
         let config = SCStreamConfiguration()
+        let scaleFactor = CGFloat(filter.pointPixelScale)
         config.captureResolution = .best
         config.showsCursor = showsCursor
-        config.sourceRect = rect
-        config.width = Int(rect.width) * 2
-        config.height = Int(rect.height) * 2
+        config.sourceRect = clampedRect
+        config.width = max(1, Int((clampedRect.width * scaleFactor).rounded()))
+        config.height = max(1, Int((clampedRect.height * scaleFactor).rounded()))
 
         let image = try await SCScreenshotManager.captureImage(
             contentFilter: filter,
@@ -292,8 +395,8 @@ public enum ScreenCaptureManager {
         return CaptureResult(
             image: image,
             mode: .area,
-            captureRect: rect,
-            displayID: displayID
+            captureRect: clampedRect,
+            displayID: display.displayID
         )
     }
 }

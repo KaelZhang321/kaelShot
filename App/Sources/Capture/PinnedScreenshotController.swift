@@ -23,8 +23,12 @@ final class PinnedScreenshotController {
         image: CGImage,
         anchorRect: CGRect?,
         activatesApp: Bool = true,
+        cornerRadius: CGFloat = 8,
+        defaultOpacity: CGFloat = 1.0,
         onCopy: @escaping () -> Void,
         onSave: @escaping () -> Void,
+        onAnnotate: (() -> Void)? = nil,
+        onOCR: (() -> Void)? = nil,
         onDidClose: @escaping (UUID) -> Void
     ) {
         self.image = image
@@ -37,8 +41,12 @@ final class PinnedScreenshotController {
             image: image,
             anchorRect: anchorRect,
             activatesApp: activatesApp,
+            cornerRadius: cornerRadius,
+            defaultOpacity: defaultOpacity,
             onCopy: onCopy,
             onSave: onSave,
+            onAnnotate: onAnnotate,
+            onOCR: onOCR,
             onDidClose: { _ in }
         )
         chromeWindow = PinnedScreenshotChromeWindow(
@@ -48,6 +56,9 @@ final class PinnedScreenshotController {
 
         contentWindow.onDidClose = { [weak self] _ in
             self?.closeAll(fromContentWindow: true)
+        }
+        contentWindow.onToggleLock = { [weak self] in
+            self?.toggleLock()
         }
 
         contentWindow.onFrameChanged = { [weak self] frame in
@@ -111,7 +122,7 @@ final class PinnedScreenshotController {
     @objc private func toggleLock() {
         isLocked.toggle()
         chromeWindow.chromeView.isLocked = isLocked
-        contentWindow.alphaValue = isLocked ? 0.72 : 1.0
+        contentWindow.alphaValue = isLocked ? min(0.72, contentWindow.preferredOpacity) : contentWindow.preferredOpacity
         contentWindow.ignoresMouseEvents = isLocked
         contentWindow.contentView.map { ($0 as? PinnedScreenshotContentView)?.isResizable = !isLocked }
 
@@ -126,7 +137,8 @@ final class PinnedScreenshotController {
 
     /// A locked pin fades almost away while the pointer is over it, to show what's underneath.
     private func fadeWhileHovered() {
-        let target: CGFloat = contentWindow.frame.contains(NSEvent.mouseLocation) ? 0.08 : 0.72
+        let lockedRestOpacity = min(0.72, contentWindow.preferredOpacity)
+        let target: CGFloat = contentWindow.frame.contains(NSEvent.mouseLocation) ? 0.08 : lockedRestOpacity
         guard contentWindow.alphaValue != target else { return }
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.15

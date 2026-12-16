@@ -7,7 +7,7 @@ import SwiftUI
 @MainActor
 final class CaptureAllInOneToolbarWindow {
     private static let minimumSelectionSize = CGSize(width: 24, height: 24)
-    private static let toolbarCornerRadius: CGFloat = 16
+    private static let toolbarCornerRadius: CGFloat = 14
 
     private var selectionOverlayWindow: NSPanel?
     private weak var selectionOverlayView: AllInOneSelectionOverlayView?
@@ -34,6 +34,14 @@ final class CaptureAllInOneToolbarWindow {
     var onScrolling: ((CGRect) -> Void)?
     var onTimer: ((CGRect) -> Void)?
     var onOCR: ((CGRect) -> Void)?
+    var onTranslate: ((CGRect) -> Void)?
+    var onTranslateRendered: ((CGImage, CGRect) -> Void)?
+    var onQRCode: ((CGRect) -> Void)?
+    var onQRCodeRendered: ((CGImage, CGRect) -> Void)?
+    var onAIAssistant: ((CGRect) -> Void)?
+    var onAIAssistantRendered: ((CGImage, CGRect) -> Void)?
+    var onRunWorkflow: ((CaptureWorkflow, CGRect) -> Void)?
+    var onRunWorkflowRendered: ((CaptureWorkflow, CGImage, CGRect) -> Void)?
     var onRecording: ((CGRect) -> Void)?
     var onColorPicker: (() -> Void)?
     var onAnnotate: ((CGRect) -> Void)?
@@ -51,17 +59,21 @@ final class CaptureAllInOneToolbarWindow {
         screen: NSScreen,
         presets: [CapturePreset],
         activePreset: CapturePreset,
-        frozenImage: CGImage? = nil
+        frozenImage: CGImage? = nil,
+        pinnedWorkflows: [CaptureWorkflow] = []
     ) {
         let visiblePresets = presets.isEmpty ? [.freeform] : presets
-        self.screenLocalSelectionRect = selectionRect.standardized
+        let alignedRect = Self.pixelAligned(selectionRect)
+        self.screenLocalSelectionRect = alignedRect
         self.presets = visiblePresets
         self.activePreset = activePreset
         self.frozenImage = frozenImage
         self.toolbarState = CaptureAllInOneToolbarState(
-            selectionRect: selectionRect.standardized,
+            selectionRect: alignedRect,
             presets: visiblePresets,
-            activePreset: activePreset
+            activePreset: activePreset,
+            settings: AppSettings(),
+            pinnedWorkflows: pinnedWorkflows
         )
         self.screen = screen
     }
@@ -81,6 +93,7 @@ final class CaptureAllInOneToolbarWindow {
     }
 
     func close() {
+        FloatingTooltipController.shared.hide()
         removeKeyboardMonitor()
         annotationOverlay?.close()
         annotationOverlay = nil
@@ -129,6 +142,9 @@ final class CaptureAllInOneToolbarWindow {
             activePreset: activePreset
         )
         overlayView.passesThroughSelectionBody = frozenImage != nil
+        overlayView.shouldAllowBodyMoveAtPoint = { [weak self] point in
+            self?.annotationOverlay?.allowsSelectionBodyMove(atScreenLocalPoint: point) ?? false
+        }
         overlayView.squareCenterLockShortcut = AppSettings().squareCenterLockShortcut
         overlayView.onSelectionPreviewChanged = { [weak self] selectionRect in
             self?.updateSelection(selectionRect, phase: .live)
@@ -149,8 +165,33 @@ final class CaptureAllInOneToolbarWindow {
     }
 
     private func showToolbar() {
+        let hostingView = AllInOneToolbarHostingView(rootView: CaptureAllInOneToolbarView(
+            state: toolbarState,
+            onAction: { [weak self] action in
+                self?.performToolbarAction(action)
+            },
+            onPresetSelected: { [weak self] preset in
+                self?.applyPreset(preset)
+            },
+            onWorkflowSelected: { [weak self] workflow in
+                self?.performWorkflowAction(workflow)
+            },
+            onCancel: { [weak self] in self?.onCancel?() }
+        )
+        .environment(\.locale, AppSettings().appLanguage.locale))
+        hostingView.wantsLayer = true
+        hostingView.layer?.backgroundColor = NSColor.clear.cgColor
+        hostingView.layer?.cornerRadius = Self.toolbarCornerRadius
+        hostingView.layer?.cornerCurve = .continuous
+        hostingView.layer?.masksToBounds = true
+        hostingView.layoutSubtreeIfNeeded()
+
+        let initialFrame = toolbarFrame(
+            for: globalSelectionRect,
+            measuredSize: hostingView.fittingSize
+        )
         let panel = AllInOnePanel(
-            contentRect: toolbarFrame(for: globalSelectionRect),
+            contentRect: initialFrame,
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
@@ -161,82 +202,123 @@ final class CaptureAllInOneToolbarWindow {
         panel.backgroundColor = .clear
         panel.hasShadow = true
         panel.hidesOnDeactivate = false
+        panel.isReleasedWhenClosed = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
-
         panel.acceptsMouseMovedEvents = true
-
-        let hostingView = AllInOneToolbarHostingView(rootView: CaptureAllInOneToolbarView(
-            state: toolbarState,
-            isSideRail: frozenImage != nil,
-            onChromeStateChanged: { [weak self] in
-                self?.layoutChrome(animated: true)
-            },
-            onArea: { [weak self] in
-                guard let self else { return }
-                self.onArea?(self.screenLocalSelectionRect)
-            },
-            onFullscreen: { [weak self] in self?.onFullscreen?() },
-            onWindow: { [weak self] in self?.onWindow?() },
-            onScrolling: { [weak self] in
-                guard let self else { return }
-                self.onScrolling?(self.screenLocalSelectionRect)
-            },
-            onTimer: { [weak self] in
-                guard let self else { return }
-                self.onTimer?(self.screenLocalSelectionRect)
-            },
-            onOCR: { [weak self] in
-                guard let self else { return }
-                if let annotationOverlay = self.annotationOverlay {
-                    annotationOverlay.renderImage(afterCommit: { [weak self] rendered in
-                        guard let self else { return }
-                        if let rendered {
-                            self.onOCRRendered?(rendered, self.screenLocalSelectionRect)
-                        } else {
-                            self.onOCR?(self.screenLocalSelectionRect)
-                        }
-                    })
-                } else {
-                    self.onOCR?(self.screenLocalSelectionRect)
-                }
-            },
-            onRecording: { [weak self] in
-                guard let self else { return }
-                self.onRecording?(self.screenLocalSelectionRect)
-            },
-            onColorPicker: { [weak self] in self?.onColorPicker?() },
-            onAnnotate: { [weak self] in
-                guard let self else { return }
-                self.onAnnotate?(self.screenLocalSelectionRect)
-            },
-            onCopy: { [weak self] in self?.performCopyAction() },
-            onSave: { [weak self] in self?.performSaveAction() },
-            onPin: { [weak self] in self?.performPinAction() },
-            onPresetSelected: { [weak self] preset in
-                self?.applyPreset(preset)
-            },
-            onCancel: { [weak self] in self?.onCancel?() }
-        ))
-        hostingView.wantsLayer = true
-        hostingView.layer?.backgroundColor = NSColor.clear.cgColor
-        hostingView.layer?.cornerRadius = Self.toolbarCornerRadius
-        hostingView.layer?.cornerCurve = .continuous
-        hostingView.layer?.masksToBounds = true
         panel.contentView = hostingView
 
         toolbarWindow = panel
         panel.orderFrontRegardless()
     }
 
-    private func toolbarFrame(for selectionRect: CGRect) -> CGRect {
-        if frozenImage != nil {
-            return sideRailFrame(for: selectionRect)
+    private func performToolbarAction(_ action: CaptureToolbarAction) {
+        switch action {
+        case .copy:
+            performCopyAction()
+        case .save:
+            performSaveAction()
+        case .pin:
+            performPinAction()
+        case .ocr:
+            if let annotationOverlay {
+                annotationOverlay.renderImage(afterCommit: { [weak self] rendered in
+                    guard let self else { return }
+                    if let rendered {
+                        self.onOCRRendered?(rendered, self.screenLocalSelectionRect)
+                    } else {
+                        self.onOCR?(self.screenLocalSelectionRect)
+                    }
+                })
+            } else {
+                onOCR?(screenLocalSelectionRect)
+            }
+        case .translate:
+            if let annotationOverlay {
+                annotationOverlay.renderImage(afterCommit: { [weak self] rendered in
+                    guard let self else { return }
+                    if let rendered {
+                        self.onTranslateRendered?(rendered, self.screenLocalSelectionRect)
+                    } else {
+                        self.onTranslate?(self.screenLocalSelectionRect)
+                    }
+                })
+            } else {
+                onTranslate?(screenLocalSelectionRect)
+            }
+        case .qrCode:
+            if let annotationOverlay {
+                annotationOverlay.renderImage(afterCommit: { [weak self] rendered in
+                    guard let self else { return }
+                    if let rendered {
+                        self.onQRCodeRendered?(rendered, self.screenLocalSelectionRect)
+                    } else {
+                        self.onQRCode?(self.screenLocalSelectionRect)
+                    }
+                })
+            } else {
+                onQRCode?(screenLocalSelectionRect)
+            }
+        case .aiAssistant:
+            if let annotationOverlay {
+                annotationOverlay.renderImage(afterCommit: { [weak self] rendered in
+                    guard let self else { return }
+                    if let rendered {
+                        self.onAIAssistantRendered?(rendered, self.screenLocalSelectionRect)
+                    } else {
+                        self.onAIAssistant?(self.screenLocalSelectionRect)
+                    }
+                })
+            } else {
+                onAIAssistant?(screenLocalSelectionRect)
+            }
+        case .colorPicker:
+            onColorPicker?()
+        case .scrolling:
+            onScrolling?(screenLocalSelectionRect)
+        case .recording:
+            onRecording?(screenLocalSelectionRect)
+        case .timer:
+            onTimer?(screenLocalSelectionRect)
+        case .area:
+            onArea?(screenLocalSelectionRect)
+        case .fullscreen:
+            onFullscreen?()
+        case .window:
+            onWindow?()
         }
+    }
 
+    private func performWorkflowAction(_ workflow: CaptureWorkflow) {
+        if let annotationOverlay {
+            annotationOverlay.renderImage(afterCommit: { [weak self] rendered in
+                guard let self else { return }
+                if let rendered {
+                    self.onRunWorkflowRendered?(workflow, rendered, self.screenLocalSelectionRect)
+                } else {
+                    self.onRunWorkflow?(workflow, self.screenLocalSelectionRect)
+                }
+            })
+        } else {
+            onRunWorkflow?(workflow, screenLocalSelectionRect)
+        }
+    }
+
+    private func toolbarFrame(
+        for selectionRect: CGRect,
+        measuredSize: CGSize? = nil
+    ) -> CGRect {
         let margin: CGFloat = 12
-        let gap: CGFloat = 12
-        let toolbarWidth = min(max(1060, selectionRect.width), screen.visibleFrame.width - margin * 2)
-        let toolbarHeight: CGFloat = 78
+        let gap: CGFloat = 10
+        let maxWidth = screen.visibleFrame.width - margin * 2
+        let toolbarWidth: CGFloat
+        let toolbarHeight: CGFloat
+        if let measuredSize, measuredSize.width > 20, measuredSize.height > 20 {
+            toolbarWidth = min(ceil(measuredSize.width), maxWidth)
+            toolbarHeight = ceil(measuredSize.height)
+        } else {
+            toolbarWidth = min(toolbarState.preferredHorizontalWidth, maxWidth)
+            toolbarHeight = 48
+        }
 
         let minX = screen.visibleFrame.minX + margin
         let maxX = screen.visibleFrame.maxX - toolbarWidth - margin
@@ -256,46 +338,36 @@ final class CaptureAllInOneToolbarWindow {
         return CGRect(x: x, y: y, width: toolbarWidth, height: toolbarHeight)
     }
 
-    private func sideRailFrame(for selectionRect: CGRect) -> CGRect {
-        let margin: CGFloat = 12
-        let gap: CGFloat = 10
-        let toolbarWidth: CGFloat = 84
-        let toolbarHeight = min(toolbarState.preferredRailHeight, screen.visibleFrame.height - margin * 2)
-
-        let preferredRightX = selectionRect.maxX + gap
-        let preferredLeftX = selectionRect.minX - toolbarWidth - gap
-        let x: CGFloat
-        if preferredRightX + toolbarWidth <= screen.visibleFrame.maxX - margin {
-            x = preferredRightX
-        } else if preferredLeftX >= screen.visibleFrame.minX + margin {
-            x = preferredLeftX
-        } else {
-            x = screen.visibleFrame.maxX - toolbarWidth - margin
-        }
-
-        let y = min(
-            max(selectionRect.midY - toolbarHeight / 2, screen.visibleFrame.minY + margin),
-            screen.visibleFrame.maxY - toolbarHeight - margin
-        )
-
-        return CGRect(x: x, y: y, width: toolbarWidth, height: toolbarHeight)
-    }
-
     private enum SelectionUpdatePhase {
         case live
         case final
     }
 
+    private static func pixelAligned(_ rect: CGRect) -> CGRect {
+        let std = rect.standardized
+        return CGRect(
+            x: std.origin.x.rounded(),
+            y: std.origin.y.rounded(),
+            width: max(1, std.size.width.rounded()),
+            height: max(1, std.size.height.rounded())
+        )
+    }
+
     private func updateSelection(_ selectionRect: CGRect, phase: SelectionUpdatePhase = .final) {
-        screenLocalSelectionRect = CaptureSelectionGeometry.move(
-            selectionRect.standardized,
+        let moved = CaptureSelectionGeometry.move(
+            Self.pixelAligned(selectionRect),
             by: .zero,
             in: screenLocalBounds
         )
+        screenLocalSelectionRect = moved
+        selectionOverlayView?.setSelectionRect(moved)
         updateToolbarState()
         let isLive = phase == .live
-        layoutChrome(animated: !isLive)
-        if shouldRefreshAnnotationOverlay(isLive: isLive) {
+        layoutChrome(animated: false)
+        // Because the annotation canvas is transparent over the stationary freeze
+        // window, when no annotations exist yet we don't need to re-crop the
+        // frozen image on every mouseDragged tick — sync once cleanly on mouseUp.
+        if !isLive || (annotationOverlay?.hasAnnotations == true) {
             updateAnnotationOverlayIfPossible(isLive: isLive)
         }
         updateSelectionMouseHandling()
@@ -304,12 +376,6 @@ final class CaptureAllInOneToolbarWindow {
     private func updateToolbarState() {
         toolbarState.width = max(1, Int(screenLocalSelectionRect.width.rounded()))
         toolbarState.height = max(1, Int(screenLocalSelectionRect.height.rounded()))
-        let shouldCompact = frozenImage != nil
-            && CaptureChromeLayout.startsWithCompactSideRail
-        if toolbarState.isCompact != shouldCompact {
-            toolbarState.isCompact = shouldCompact
-            toolbarState.showsOverflow = false
-        }
     }
 
     private func applyPreset(_ preset: CapturePreset) {
@@ -321,46 +387,59 @@ final class CaptureAllInOneToolbarWindow {
         screenLocalSelectionRect = fittedRect
         selectionOverlayView?.setSelectionRect(fittedRect)
         updateToolbarState()
-        layoutChrome(animated: true)
+        layoutChrome(animated: false)
         updateAnnotationOverlayIfPossible(isLive: false)
         onPresetChanged?(preset)
     }
 
     private func layoutChrome(animated: Bool) {
-        let frame = toolbarFrame(for: globalSelectionRect)
-        if animated {
-            toolbarWindow?.setFrame(frame, display: true, animate: true)
-        } else {
-            toolbarWindow?.setFrame(frame, display: true)
-        }
+        toolbarWindow?.contentView?.layoutSubtreeIfNeeded()
+        let measured = toolbarWindow?.contentView?.fittingSize
+        let frame = toolbarFrame(for: globalSelectionRect, measuredSize: measured)
+        toolbarWindow?.setFrame(frame, display: true)
         annotationOverlay?.repositionToolbar(
             selectionRect: screenLocalSelectionRect,
             avoidingFrame: toolbarWindow?.frame,
-            animated: animated
+            animated: false
         )
+    }
+
+    private func handleAnnotationToolChanged() {
+        updateSelectionMouseHandling()
+        if let selectionOverlayView, let window = selectionOverlayView.window {
+            window.invalidateCursorRects(for: selectionOverlayView)
+        }
     }
 
     private func showAnnotationOverlayIfPossible() {
         guard let sourceImage = croppedFrozenImage(for: screenLocalSelectionRect) else { return }
         let overlay = CaptureAllInOneAnnotationOverlay(screen: screen)
+        overlay.onToolChanged = { [weak self] in
+            self?.handleAnnotationToolChanged()
+        }
         annotationOverlay = overlay
         overlay.show(
             sourceImage: sourceImage,
             selectionRect: screenLocalSelectionRect,
             avoidingFrame: toolbarWindow?.frame
         )
+        handleAnnotationToolChanged()
     }
 
     private func updateAnnotationOverlayIfPossible(isLive: Bool) {
         guard let sourceImage = croppedFrozenImage(for: screenLocalSelectionRect) else { return }
         if annotationOverlay == nil {
             let overlay = CaptureAllInOneAnnotationOverlay(screen: screen)
+            overlay.onToolChanged = { [weak self] in
+                self?.handleAnnotationToolChanged()
+            }
             annotationOverlay = overlay
             overlay.show(
                 sourceImage: sourceImage,
                 selectionRect: screenLocalSelectionRect,
                 avoidingFrame: toolbarWindow?.frame
             )
+            handleAnnotationToolChanged()
         } else {
             annotationOverlay?.update(
                 sourceImage: sourceImage,
@@ -467,9 +546,18 @@ final class CaptureAllInOneToolbarWindow {
     }
 
     private func installKeyboardMonitor() {
-        globalEscMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard event.keyCode == 53 else { return }
-            Task { @MainActor in self?.onCancel?() }
+        if AXIsProcessTrusted() {
+            globalEscMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                guard event.keyCode == 53 else { return }
+                Task { @MainActor in
+                    guard let self else { return }
+                    if self.annotationOverlay?.isEditingText == true {
+                        self.annotationOverlay?.commitTextEditing()
+                    } else {
+                        self.onCancel?()
+                    }
+                }
+            }
         }
         localEscMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { [weak self] event in
             self?.handleKeyboardEvent(event)
@@ -499,7 +587,8 @@ final class CaptureAllInOneToolbarWindow {
     }
 
     private func handleKeyboardEvent(_ event: NSEvent) -> NSEvent? {
-        if selectionOverlayView?.handleCenterLockKeyEvent(event) == true {
+        if annotationOverlay?.isEditingText != true,
+           selectionOverlayView?.handleCenterLockKeyEvent(event) == true {
             return nil
         }
         if event.keyCode == 49, let selectionOverlayView {
@@ -525,6 +614,31 @@ final class CaptureAllInOneToolbarWindow {
         }
 
         let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
+
+        // Arrow-key fine nudge: 1pt (or 10pt with Shift) when not editing text
+        // and no annotation object is selected.
+        if (modifiers.isEmpty || modifiers == .shift),
+           annotationOverlay?.isEditingText != true,
+           annotationOverlay?.hasSelectedAnnotationObject != true {
+            let step: CGFloat = modifiers == .shift ? 10 : 1
+            let delta: CGVector? = switch event.keyCode {
+            case 123: CGVector(dx: -step, dy: 0) // Left
+            case 124: CGVector(dx: step, dy: 0)  // Right
+            case 125: CGVector(dx: 0, dy: -step) // Down
+            case 126: CGVector(dx: 0, dy: step)  // Up
+            default: nil
+            }
+            if let delta {
+                let moved = CaptureSelectionGeometry.move(
+                    screenLocalSelectionRect,
+                    by: delta,
+                    in: screenLocalBounds
+                )
+                selectionOverlayView?.setSelectionRect(moved)
+                updateSelection(moved, phase: .final)
+                return nil
+            }
+        }
 
         if modifiers.isEmpty, event.keyCode == 36 || event.keyCode == 76 {
             guard let annotationOverlay, !annotationOverlay.isEditingText else { return event }
@@ -627,6 +741,8 @@ private final class AllInOnePanel: NSPanel {
 }
 
 private final class AllInOneToolbarHostingView<Content: View>: NSHostingView<Content> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
     override func resetCursorRects() {
         super.resetCursorRects()
         addCursorRect(bounds, cursor: .arrow)
@@ -650,234 +766,143 @@ private final class CaptureAllInOneToolbarState {
     var height: Int
     let presets: [CapturePreset]
     var activePreset: CapturePreset
-    var isCompact = false
-    var showsOverflow = false
+    let visibleActions: [CaptureToolbarAction]
+    let overflowActions: [CaptureToolbarAction]
+    let pinnedWorkflows: [CaptureWorkflow]
 
-    var preferredRailHeight: CGFloat {
-        let gap: CGFloat = 7
-        let verticalPadding: CGFloat = 20
-        let rowHeight: CGFloat = 38
-        let presetHeight: CGFloat = 42
-        let dividerHeight: CGFloat = 5
-
-        var itemHeights: [CGFloat] = []
-        if !isCompact || showsOverflow {
-            itemHeights += Array(repeating: rowHeight, count: 8)
-            itemHeights.append(dividerHeight)
-            itemHeights.append(presetHeight)
-        }
-        itemHeights += Array(repeating: rowHeight, count: 4)
-        if isCompact {
-            itemHeights.append(dividerHeight)
-            itemHeights.append(rowHeight)
-        }
-
-        return verticalPadding
-            + itemHeights.reduce(0, +)
-            + CGFloat(max(0, itemHeights.count - 1)) * gap
+    var showsPresetMenu: Bool {
+        presets.count > 1
     }
 
-    init(selectionRect: CGRect, presets: [CapturePreset], activePreset: CapturePreset) {
+    var preferredHorizontalWidth: CGFloat {
+        let buttonWidth: CGFloat = 36
+        let gap: CGFloat = 4
+        let horizontalPadding: CGFloat = 20
+
+        let actionsWidth = CGFloat(visibleActions.count) * buttonWidth
+            + CGFloat(max(0, visibleActions.count - 1)) * gap
+        let workflowWidth: CGFloat = pinnedWorkflows.isEmpty ? 0 : (buttonWidth + gap)
+        let presetWidth: CGFloat = showsPresetMenu ? (70 + 13) : 0
+        let overflowWidth: CGFloat = overflowActions.isEmpty ? 0 : (buttonWidth + gap)
+        let cancelSectionWidth: CGFloat = 13 + overflowWidth + buttonWidth
+
+        return horizontalPadding + actionsWidth + workflowWidth + presetWidth + cancelSectionWidth
+    }
+
+    init(
+        selectionRect: CGRect,
+        presets: [CapturePreset],
+        activePreset: CapturePreset,
+        settings: AppSettings,
+        pinnedWorkflows: [CaptureWorkflow] = []
+    ) {
         self.width = max(1, Int(selectionRect.width.rounded()))
         self.height = max(1, Int(selectionRect.height.rounded()))
         self.presets = presets
         self.activePreset = activePreset
+        self.visibleActions = settings.visibleCaptureToolbarActions
+        self.overflowActions = settings.overflowCaptureToolbarActions
+        self.pinnedWorkflows = pinnedWorkflows
     }
 }
 
 private struct CaptureAllInOneToolbarView: View {
-    private enum ModeAction: Hashable {
-        case area, fullscreen, window, scrolling, timer, ocr, recording, colorPicker
-    }
-
-    private enum UtilityAction: Hashable {
-        case annotate, copy, save, pin, cancel, overflow
+    private enum HoverTarget: Hashable {
+        case action(CaptureToolbarAction)
+        case workflow
+        case overflow
+        case cancel
     }
 
     let state: CaptureAllInOneToolbarState
-    let isSideRail: Bool
-    let onChromeStateChanged: () -> Void
-    let onArea: () -> Void
-    let onFullscreen: () -> Void
-    let onWindow: () -> Void
-    let onScrolling: () -> Void
-    let onTimer: () -> Void
-    let onOCR: () -> Void
-    let onRecording: () -> Void
-    let onColorPicker: () -> Void
-    let onAnnotate: () -> Void
-    let onCopy: () -> Void
-    let onSave: () -> Void
-    let onPin: () -> Void
+    let onAction: (CaptureToolbarAction) -> Void
     let onPresetSelected: (CapturePreset) -> Void
+    let onWorkflowSelected: (CaptureWorkflow) -> Void
     let onCancel: () -> Void
 
-    @State private var hoveredMode: ModeAction?
-    @State private var hoveredUtility: UtilityAction?
+    @State private var hovered: HoverTarget?
 
     var body: some View {
-        if isSideRail {
-            sideRail
-        } else {
-            horizontalBar
-        }
-    }
+        HStack(spacing: 4) {
+            ForEach(state.visibleActions) { action in
+                actionButton(action)
+            }
 
-    private var horizontalBar: some View {
-        HStack(spacing: 12) {
-            HStack(spacing: 3) {
-                modeButton(.area, icon: "viewfinder", title: "Area", action: onArea)
-                modeButton(.fullscreen, icon: "display", title: "Fullscreen", action: onFullscreen)
-                modeButton(.window, icon: "macwindow", title: "Window", action: onWindow)
-                modeButton(.scrolling, icon: "arrow.down.to.line.compact", title: "Scrolling", action: onScrolling)
-                modeButton(.timer, icon: "timer", title: "Timer", action: onTimer)
-                modeButton(.ocr, textIcon: "Aa", title: "OCR", action: onOCR)
-                modeButton(.colorPicker, icon: "eyedropper.halffull", title: "Color Picker", action: onColorPicker)
-                modeButton(.recording, icon: "video", title: "Recording", action: onRecording)
+            if !state.pinnedWorkflows.isEmpty {
+                workflowMenu
+            }
+
+            if state.showsPresetMenu {
+                divider
+                presetMenu
             }
 
             divider
 
-            HStack(spacing: 8) {
-                dimensionPill
-                presetMenu
-                iconButton("doc.on.doc", kind: .copy, help: "Copy Image and Close", action: onCopy)
-                iconButton("square.and.arrow.down", kind: .save, help: "Save selected area", action: onSave)
-                iconButton("pin", kind: .pin, help: "Pin selected area", action: onPin)
-                iconButton("xmark", kind: .cancel, help: "Cancel", action: onCancel)
+            if !state.overflowActions.isEmpty {
+                overflowMenu
             }
+
+            cancelButton
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(toolbarBackground)
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(Color.white.opacity(0.16), lineWidth: 0.5)
-        )
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .fixedSize()
+        .liquidGlassToolbar(cornerRadius: 14)
         .environment(\.colorScheme, .dark)
         .onHover { hovering in
             if hovering {
                 NSCursor.arrow.set()
             }
         }
-    }
-
-    private var sideRail: some View {
-        VStack(spacing: 7) {
-            if !state.isCompact || state.showsOverflow {
-                railActionButton(.area, icon: "viewfinder", title: "Area", label: String(localized: "Area"), action: onArea)
-                railActionButton(.fullscreen, icon: "display", title: "Fullscreen", label: String(localized: "Full"), action: onFullscreen)
-                railActionButton(.window, icon: "macwindow", title: "Window", label: String(localized: "Window"), action: onWindow)
-                railActionButton(.scrolling, icon: "arrow.down.to.line.compact", title: "Scrolling", label: String(localized: "Scroll"), action: onScrolling)
-                railActionButton(.timer, icon: "timer", title: "Timer", label: String(localized: "Timer"), action: onTimer)
-                railActionButton(.ocr, textIcon: "Aa", title: "OCR", label: String(localized: "OCR"), action: onOCR)
-                railActionButton(.colorPicker, icon: "eyedropper.halffull", title: "Color Picker", label: String(localized: "Color"), action: onColorPicker)
-                railActionButton(.recording, icon: "video", title: "Recording", label: String(localized: "Record"), action: onRecording)
-
-                railDivider
-            }
-
-            if !state.isCompact || state.showsOverflow {
-                railPresetMenu
-            }
-
-            railIconButton("doc.on.doc", kind: .copy, help: "Copy Image and Close", label: String(localized: "Copy"), action: onCopy)
-            railIconButton("square.and.arrow.down", kind: .save, help: "Save selected area", label: String(localized: "Save"), action: onSave)
-            railIconButton("pin", kind: .pin, help: "Pin selected area", label: String(localized: "Pin"), action: onPin)
-            railIconButton("xmark", kind: .cancel, help: "Cancel", label: String(localized: "Close"), action: onCancel)
-
-            if state.isCompact {
-                railDivider
-                railIconButton(
-                    state.showsOverflow ? "chevron.up" : "ellipsis",
-                    kind: .overflow,
-                    help: state.showsOverflow ? "Hide actions" : "More actions",
-                    label: state.showsOverflow ? String(localized: "Less") : String(localized: "More"),
-                    action: toggleOverflow
-                )
-            }
-        }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 10)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(toolbarBackground)
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(Color.white.opacity(0.16), lineWidth: 0.5)
-        )
-        .environment(\.colorScheme, .dark)
-        .animation(.spring(response: 0.20, dampingFraction: 0.88), value: state.showsOverflow)
-        .onHover { hovering in
-            if hovering {
-                NSCursor.arrow.set()
-            }
-        }
-    }
-
-    private var toolbarBackground: some View {
-        RoundedRectangle(cornerRadius: 16, style: .continuous)
-            .fill(.thinMaterial)
     }
 
     private var divider: some View {
         Rectangle()
-            .fill(Color.white.opacity(0.13))
-            .frame(width: 1, height: 44)
+            .fill(Color.white.opacity(0.14))
+            .frame(width: 1, height: 22)
+            .padding(.horizontal, 4)
     }
 
-    private var railDivider: some View {
-        Rectangle()
-            .fill(Color.white.opacity(0.13))
-            .frame(width: 42, height: 1)
-            .padding(.vertical, 2)
+    private var workflowMenu: some View {
+        let isHovered = hovered == .workflow
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        return Menu {
+            ForEach(state.pinnedWorkflows) { workflow in
+                Button {
+                    FloatingTooltipController.shared.hide()
+                    onWorkflowSelected(workflow)
+                } label: {
+                    Label(workflow.name, systemImage: workflow.icon)
+                }
+            }
+        } label: {
+            Image(systemName: "flowchart.fill")
+                .font(.system(size: 13.5, weight: .semibold))
+                .foregroundStyle(isHovered ? DesignTokens.primaryHover : Color.white.opacity(0.84))
+                .frame(width: 36, height: 32)
+                .background(isHovered ? DesignTokens.primary.opacity(0.22) : Color.clear, in: shape)
+                .overlay(
+                    shape.stroke(isHovered ? DesignTokens.primary.opacity(0.36) : Color.clear, lineWidth: 0.5)
+                )
+                .contentShape(shape)
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .onHover { hovering in
+            withAnimation(.easeOut(duration: 0.12)) {
+                hovered = hovering ? .workflow : nil
+            }
+        }
+        .floatingTooltip(String(localized: "Run Workflow"), placement: .above)
     }
 
     private var presetMenu: some View {
         Menu {
             ForEach(state.presets) { preset in
                 Button {
-                    onPresetSelected(preset)
-                } label: {
-                    if preset == state.activePreset {
-                        Label {
-                            Text(localizedPresetDisplayName(preset))
-                        } icon: {
-                            Image(systemName: "checkmark")
-                        }
-                    } else {
-                        Text(localizedPresetDisplayName(preset))
-                    }
-                }
-            }
-        } label: {
-            HStack(spacing: 6) {
-                Text(presetLabel)
-                    .font(.system(size: 12, weight: .semibold))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 9, weight: .bold))
-                    .foregroundStyle(.secondary)
-            }
-            .foregroundStyle(.white)
-            .frame(width: 74, height: 36)
-            .background(Color.white.opacity(0.11), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .stroke(Color.white.opacity(0.08), lineWidth: 0.5)
-            )
-        }
-        .menuStyle(.borderlessButton)
-        .help("Capture preset")
-    }
-
-    private var railPresetMenu: some View {
-        Menu {
-            ForEach(state.presets) { preset in
-                Button {
+                    FloatingTooltipController.shared.hide()
                     onPresetSelected(preset)
                 } label: {
                     if preset == state.activePreset {
@@ -889,41 +914,197 @@ private struct CaptureAllInOneToolbarView: View {
             }
         } label: {
             HStack(spacing: 4) {
-                Text(railPresetLabel)
+                Text(presetLabel)
                     .font(.system(size: 11, weight: .semibold))
                     .lineLimit(1)
-                    .minimumScaleFactor(0.68)
-                    .frame(maxWidth: .infinity)
+                    .minimumScaleFactor(0.75)
                 Image(systemName: "chevron.down")
-                    .font(.system(size: 8, weight: .heavy))
-                    .foregroundStyle(.white.opacity(0.72))
+                    .font(.system(size: 8, weight: .bold))
+                    .foregroundStyle(.white.opacity(0.65))
             }
-            .foregroundStyle(.white)
+            .foregroundStyle(.white.opacity(0.90))
             .padding(.horizontal, 8)
-            .frame(width: 60, height: 42)
-            .background(Color.white.opacity(0.13), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .frame(minWidth: 56, maxWidth: 70, minHeight: 32, maxHeight: 32)
+            .background(Color.white.opacity(0.09), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .stroke(Color.white.opacity(0.08), lineWidth: 0.5)
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .stroke(Color.white.opacity(0.10), lineWidth: 0.5)
             )
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
-        .help(localizedPresetDisplayName(state.activePreset))
+        .floatingTooltip(String(localized: "Capture preset"), placement: .above)
     }
 
-    private var presetLabel: String {
-        switch state.activePreset {
-        case .freeform:
-            return String(localized: "Free")
-        case .aspectRatio(let width, let height, _):
-            return "\(width):\(height)"
-        case .fixedSize(let width, let height, let name):
-            return name ?? "\(width)x\(height)"
+    private var overflowMenu: some View {
+        let isHovered = hovered == .overflow
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        return Menu {
+            ForEach(state.overflowActions) { action in
+                Button {
+                    FloatingTooltipController.shared.hide()
+                    onAction(action)
+                } label: {
+                    Label(LocalizedStringKey(action.localizationKey), systemImage: action.systemImage)
+                }
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(isHovered ? .white : Color.white.opacity(0.80))
+                .frame(width: 36, height: 32)
+                .background(isHovered ? Color.white.opacity(0.14) : Color.clear, in: shape)
+                .contentShape(shape)
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .onHover { hovering in
+            withAnimation(.easeOut(duration: 0.12)) {
+                hovered = hovering ? .overflow : nil
+            }
+        }
+        .floatingTooltip(String(localized: "More actions"), placement: .above)
+    }
+
+    private var cancelButton: some View {
+        let isHovered = hovered == .cancel
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        return Button {
+            FloatingTooltipController.shared.hide()
+            onCancel()
+        } label: {
+            Image(systemName: "xmark")
+                .font(.system(size: 13.5, weight: .semibold))
+                .foregroundStyle(isHovered ? Color(red: 1.0, green: 0.50, blue: 0.50) : Color.white.opacity(0.76))
+                .frame(width: 36, height: 32)
+                .background(isHovered ? Color.red.opacity(0.24) : Color.clear, in: shape)
+                .overlay(
+                    shape.stroke(isHovered ? Color.red.opacity(0.32) : Color.clear, lineWidth: 0.5)
+                )
+                .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering in
+            withAnimation(.easeOut(duration: 0.12)) {
+                hovered = hovering ? .cancel : nil
+            }
+        }
+        .floatingTooltip(String(localized: "Cancel (Esc)"), placement: .above)
+    }
+
+    private func actionButton(_ action: CaptureToolbarAction) -> some View {
+        let isHovered = hovered == .action(action)
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        return Button {
+            FloatingTooltipController.shared.hide()
+            onAction(action)
+        } label: {
+            Group {
+                if let textGlyph = action.compactTextGlyph {
+                    Text(verbatim: textGlyph)
+                        .font(.system(size: 13.5, weight: .bold))
+                } else {
+                    Image(systemName: action.systemImage)
+                        .font(.system(size: 14.5, weight: .semibold))
+                }
+            }
+            .foregroundStyle(actionForeground(action, isHovered: isHovered))
+            .frame(width: 36, height: 32)
+            .background(actionBackground(action, isHovered: isHovered), in: shape)
+            .overlay(
+                shape.stroke(actionBorder(action, isHovered: isHovered), lineWidth: 0.5)
+            )
+            .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering in
+            withAnimation(.easeOut(duration: 0.12)) {
+                hovered = hovering ? .action(action) : nil
+            }
+        }
+        .floatingTooltip(actionTooltipText(action), placement: .above)
+    }
+
+    private func actionForeground(_ action: CaptureToolbarAction, isHovered: Bool) -> Color {
+        switch action {
+        case .copy:
+            return .white
+        case .aiAssistant:
+            return isHovered ? .white : Color(hex: 0xA78BFA)
+        case .ocr:
+            return isHovered ? Color(red: 0.76, green: 0.66, blue: 1.0) : Color.white.opacity(0.86)
+        case .translate:
+            return isHovered ? Color(red: 0.48, green: 0.76, blue: 1.0) : Color.white.opacity(0.86)
+        case .qrCode:
+            return isHovered ? Color(red: 0.36, green: 0.92, blue: 0.76) : Color.white.opacity(0.86)
+        case .colorPicker:
+            return isHovered ? Color(red: 0.44, green: 0.86, blue: 1.0) : Color.white.opacity(0.86)
+        case .recording:
+            return isHovered ? Color(red: 1.0, green: 0.48, blue: 0.50) : Color.white.opacity(0.86)
+        default:
+            return isHovered ? .white : Color.white.opacity(0.84)
         }
     }
 
-    private var railPresetLabel: String {
+    private func actionBackground(_ action: CaptureToolbarAction, isHovered: Bool) -> Color {
+        switch action {
+        case .copy:
+            return isHovered
+                ? Color(red: 0.16, green: 0.80, blue: 0.46)
+                : Color(red: 0.13, green: 0.70, blue: 0.40)
+        case .aiAssistant:
+            return isHovered ? DesignTokens.primary.opacity(0.38) : DesignTokens.primary.opacity(0.16)
+        case .ocr:
+            return isHovered ? Color.purple.opacity(0.24) : Color.clear
+        case .translate:
+            return isHovered ? Color.blue.opacity(0.24) : Color.clear
+        case .qrCode:
+            return isHovered ? Color.mint.opacity(0.22) : Color.clear
+        case .colorPicker:
+            return isHovered ? Color.cyan.opacity(0.22) : Color.clear
+        case .recording:
+            return isHovered ? Color.red.opacity(0.24) : Color.clear
+        default:
+            return isHovered ? Color.white.opacity(0.14) : Color.clear
+        }
+    }
+
+    private func actionBorder(_ action: CaptureToolbarAction, isHovered: Bool) -> Color {
+        switch action {
+        case .copy:
+            return Color.white.opacity(0.26)
+        case .aiAssistant:
+            return isHovered ? DesignTokens.primaryHover.opacity(0.55) : DesignTokens.primary.opacity(0.28)
+        case .ocr:
+            return isHovered ? Color.purple.opacity(0.35) : Color.clear
+        case .translate:
+            return isHovered ? Color.blue.opacity(0.36) : Color.clear
+        case .qrCode:
+            return isHovered ? Color.mint.opacity(0.35) : Color.clear
+        case .colorPicker:
+            return isHovered ? Color.cyan.opacity(0.32) : Color.clear
+        case .recording:
+            return isHovered ? Color.red.opacity(0.35) : Color.clear
+        default:
+            return isHovered ? Color.white.opacity(0.12) : Color.clear
+        }
+    }
+
+    private func actionTooltipText(_ action: CaptureToolbarAction) -> String {
+        switch action {
+        case .copy:
+            return String(localized: "Copy selected area (⌘C · ⏎ · ⌘⇧C)")
+        case .save:
+            return String(localized: "Save selected area (⌘S)")
+        case .pin:
+            return String(localized: "Pin selected area (⌘P)")
+        default:
+            return String(localized: String.LocalizationValue(action.localizationKey))
+        }
+    }
+
+    private var presetLabel: String {
         switch state.activePreset {
         case .freeform:
             return String(localized: "Free")
@@ -964,244 +1145,6 @@ private struct CaptureAllInOneToolbarView: View {
             return name
         }
     }
-
-    private var dimensionPill: some View {
-        Text("\(state.width) x \(state.height)")
-        .font(.system(size: 14, weight: .semibold, design: .monospaced))
-        .foregroundStyle(.white)
-        .lineLimit(1)
-        .minimumScaleFactor(0.82)
-        .fixedSize(horizontal: true, vertical: false)
-        .padding(.horizontal, 12)
-        .frame(minWidth: 116, minHeight: 36)
-        .background(Color.white.opacity(0.11), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .stroke(Color.white.opacity(0.08), lineWidth: 0.5)
-        )
-        .help("Selected area size")
-    }
-
-    private func modeButton(
-        _ kind: ModeAction,
-        icon: String? = nil,
-        textIcon: String? = nil,
-        title: LocalizedStringKey,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            VStack(spacing: 5) {
-                Group {
-                    if let textIcon {
-                        Text(verbatim: textIcon)
-                            .font(.system(size: 15, weight: .bold))
-                    } else if let icon {
-                        Image(systemName: icon)
-                            .font(.system(size: 17, weight: .semibold))
-                    }
-                }
-                .frame(height: 20)
-
-                Text(title)
-                    .font(.system(size: 11, weight: .semibold))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.72)
-            }
-            .foregroundStyle(.white)
-            .frame(width: 78, height: 54)
-            .background(modeBackground(kind), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .onHover { hoveredMode = $0 ? kind : nil }
-        .help(title)
-    }
-
-    private func railActionButton(
-        _ kind: ModeAction,
-        icon: String? = nil,
-        textIcon: String? = nil,
-        title: LocalizedStringKey,
-        label: String,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            VStack(spacing: hoveredMode == kind ? 1 : 0) {
-                Group {
-                    if let textIcon {
-                        Text(verbatim: textIcon)
-                            .font(.system(size: 15, weight: .bold))
-                    } else if let icon {
-                        Image(systemName: icon)
-                            .font(.system(size: 16, weight: .semibold))
-                    }
-                }
-                .frame(height: hoveredMode == kind ? 17 : 38)
-
-                if hoveredMode == kind {
-                    Text(label)
-                        .font(.system(size: 8.5, weight: .semibold))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.68)
-                        .transition(.opacity)
-                }
-            }
-            .foregroundStyle(.white)
-            .frame(width: 60, height: 38)
-            .background(modeBackground(kind), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .onHover { hoveredMode = $0 ? kind : nil }
-        .help(title)
-    }
-
-    private func modeBackground(_ kind: ModeAction) -> Color {
-        hoveredMode == kind ? Color.white.opacity(0.12) : Color.white.opacity(0.001)
-    }
-
-    private func iconButton(
-        _ systemName: String,
-        kind: UtilityAction,
-        help: LocalizedStringKey,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            Image(systemName: systemName)
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(.white)
-                .frame(width: 36, height: 36)
-                .background(utilityBackground(kind), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .stroke(Color.white.opacity(0.08), lineWidth: 0.5)
-                )
-                .overlay(alignment: .topTrailing) {
-                    if hoveredUtility == kind, let shortcut = utilityShortcut(for: kind) {
-                        UtilityShortcutBadge(text: shortcut)
-                            .offset(x: 5, y: -5)
-                            .transition(.opacity)
-                    }
-                }
-        }
-        .buttonStyle(.plain)
-        .onHover { hoveredUtility = $0 ? kind : nil }
-        .help(utilityHelp(for: kind, fallback: help))
-    }
-
-    private func railIconButton(
-        _ systemName: String,
-        kind: UtilityAction,
-        help: LocalizedStringKey,
-        label: String,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            VStack(spacing: hoveredUtility == kind ? 1 : 0) {
-                Image(systemName: systemName)
-                    .font(.system(size: 15, weight: .semibold))
-                    .frame(height: hoveredUtility == kind ? 17 : 38)
-
-                if hoveredUtility == kind {
-                    Text(label)
-                        .font(.system(size: 8.5, weight: .semibold))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.68)
-                        .transition(.opacity)
-                }
-            }
-            .foregroundStyle(.white)
-            .frame(width: 60, height: 38)
-            .background(utilityBackground(kind), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .stroke(Color.white.opacity(0.08), lineWidth: 0.5)
-            )
-            .overlay(alignment: .topTrailing) {
-                if hoveredUtility == kind, let shortcut = utilityShortcut(for: kind) {
-                    UtilityShortcutBadge(text: shortcut)
-                        .offset(x: 5, y: -5)
-                        .transition(.opacity)
-                }
-            }
-        }
-        .buttonStyle(.plain)
-        .onHover { hoveredUtility = $0 ? kind : nil }
-        .help(utilityHelp(for: kind, fallback: help))
-    }
-
-    private func utilityBackground(_ kind: UtilityAction) -> Color {
-        hoveredUtility == kind ? Color.white.opacity(0.18) : Color.white.opacity(0.11)
-    }
-
-    private func utilityShortcut(for kind: UtilityAction) -> String? {
-        switch kind {
-        case .copy:
-            return "⌘C"
-        case .save:
-            return "⌘S"
-        case .pin:
-            return "⌘P"
-        case .cancel:
-            return "Esc"
-        case .annotate, .overflow:
-            return nil
-        }
-    }
-
-    /// Shortcut string used inside the hover tooltip. Copy advertises every
-    /// binding that maps to copy-and-close — ⌘C (falls back when no annotation
-    /// object is selected), Return, and ⌘⇧C — so users can discover the
-    /// alternatives without having to guess (issue #237).
-    private func utilityHelpShortcut(for kind: UtilityAction) -> String? {
-        switch kind {
-        case .copy:
-            return "⌘C · ⏎ · ⌘⇧C"
-        case .save, .pin, .cancel, .annotate, .overflow:
-            return utilityShortcut(for: kind)
-        }
-    }
-
-    private func utilityHelp(for kind: UtilityAction, fallback: LocalizedStringKey) -> Text {
-        guard let shortcut = utilityHelpShortcut(for: kind) else {
-            return Text(fallback)
-        }
-
-        switch kind {
-        case .copy:
-            return Text(String(localized: "Copy selected area (\(shortcut))"))
-        case .save:
-            return Text(String(localized: "Save selected area (\(shortcut))"))
-        case .pin:
-            return Text(String(localized: "Pin selected area (\(shortcut))"))
-        case .cancel:
-            return Text(String(localized: "Cancel (\(shortcut))"))
-        case .annotate, .overflow:
-            return Text(fallback)
-        }
-    }
-
-    private func toggleOverflow() {
-        guard state.isCompact else { return }
-        state.showsOverflow.toggle()
-        onChromeStateChanged()
-    }
-}
-
-private struct UtilityShortcutBadge: View {
-    let text: String
-
-    var body: some View {
-        Text(text)
-            .font(.system(size: 8.5, weight: .bold, design: .monospaced))
-            .foregroundStyle(.white)
-            .lineLimit(1)
-            .padding(.horizontal, 4)
-            .frame(height: 14)
-            .background(Color.black.opacity(0.62), in: Capsule())
-            .overlay(Capsule().stroke(Color.white.opacity(0.22), lineWidth: 0.5))
-            .allowsHitTesting(false)
-    }
 }
 
 /// Internal rather than file-private so interaction tests can drive its
@@ -1213,6 +1156,10 @@ final class AllInOneSelectionOverlayView: NSView {
     var passesThroughSelectionBody = false {
         didSet { window?.invalidateCursorRects(for: self) }
     }
+    /// Optional predicate consulted when `passesThroughSelectionBody` is true:
+    /// returns `true` when dragging inside the selection body at the given point
+    /// should move the selection box (e.g. Select tool over empty canvas).
+    var shouldAllowBodyMoveAtPoint: ((CGPoint) -> Bool)?
 
     private enum DragOperation {
         case none
@@ -1386,11 +1333,12 @@ final class AllInOneSelectionOverlayView: NSView {
             )
         }
 
-        if !passesThroughSelectionBody || isSpaceHeld {
-            let bodyRect = rect.insetBy(dx: innerSlop, dy: innerSlop)
-            if bodyRect.width > 0, bodyRect.height > 0 {
-                addCursorRect(bodyRect, cursor: .openHand)
-            }
+        let bodyRect = rect.insetBy(dx: innerSlop, dy: innerSlop)
+        let allowsBodyMove = !passesThroughSelectionBody
+            || isSpaceHeld
+            || (shouldAllowBodyMoveAtPoint?(CGPoint(x: bodyRect.midX, y: bodyRect.midY)) ?? false)
+        if allowsBodyMove, bodyRect.width > 0, bodyRect.height > 0 {
+            addCursorRect(bodyRect, cursor: .openHand)
         }
     }
 
@@ -1607,7 +1555,7 @@ final class AllInOneSelectionOverlayView: NSView {
         let rect = selectionRect.standardized
 
         context.saveGState()
-        context.setFillColor(NSColor.black.withAlphaComponent(0.32).cgColor)
+        context.setFillColor(DesignTokens.selectionDimMaskNS.cgColor)
         context.fill(bounds)
         context.setBlendMode(.clear)
         context.fill(rect)
@@ -1669,7 +1617,7 @@ final class AllInOneSelectionOverlayView: NSView {
         case .resize:
             return true
         case .move:
-            return isSpaceHeld
+            return isSpaceHeld || (shouldAllowBodyMoveAtPoint?(point) ?? false)
         case nil:
             return true
         }
@@ -1698,12 +1646,21 @@ final class AllInOneSelectionOverlayView: NSView {
 
     private func drawSelectionBorder(in context: CGContext, rect: CGRect) {
         context.saveGState()
-        context.setStrokeColor(NSColor.black.withAlphaComponent(0.55).cgColor)
-        context.setLineWidth(3)
+        // Outer dark halo for legibility on bright white pages
+        context.setStrokeColor(NSColor.black.withAlphaComponent(0.45).cgColor)
+        context.setLineWidth(3.0)
         context.stroke(rect)
-        context.setStrokeColor(NSColor.white.cgColor)
+        // Brand Indigo #818CF8 crisp border
+        context.setStrokeColor(DesignTokens.selectionBorderNS.cgColor)
         context.setLineWidth(1.5)
         context.stroke(rect)
+        // 1px translucent white inner hairline for contrast against dark/saturated backgrounds
+        let innerRect = rect.insetBy(dx: 1.0, dy: 1.0)
+        if innerRect.width > 4, innerRect.height > 4 {
+            context.setStrokeColor(DesignTokens.selectionInnerStrokeNS.cgColor)
+            context.setLineWidth(0.75)
+            context.stroke(innerRect)
+        }
         context.restoreGState()
     }
 
@@ -1720,11 +1677,11 @@ final class AllInOneSelectionOverlayView: NSView {
             context.setShadow(
                 offset: .zero,
                 blur: 4,
-                color: NSColor.black.withAlphaComponent(0.55).cgColor
+                color: NSColor.black.withAlphaComponent(0.50).cgColor
             )
             context.setFillColor(NSColor.white.cgColor)
-            context.setStrokeColor(NSColor.black.withAlphaComponent(0.65).cgColor)
-            context.setLineWidth(1)
+            context.setStrokeColor(DesignTokens.primaryNS.cgColor)
+            context.setLineWidth(1.25)
             context.addEllipse(in: handleRect)
             context.drawPath(using: .fillStroke)
             context.restoreGState()
@@ -1752,8 +1709,46 @@ final class AllInOneSelectionOverlayView: NSView {
         }
     }
 
+    private static func formattedAspectRatio(for size: CGSize) -> String? {
+        let w = max(1, Int(size.width.rounded()))
+        let h = max(1, Int(size.height.rounded()))
+        guard w >= 8, h >= 8 else { return nil }
+        let ratio = Double(w) / Double(h)
+        let common: [(Double, String)] = [
+            (1.0, "1:1"),
+            (16.0 / 9.0, "16:9"),
+            (16.0 / 10.0, "16:10"),
+            (4.0 / 3.0, "4:3"),
+            (3.0 / 2.0, "3:2"),
+            (21.0 / 9.0, "21:9"),
+            (9.0 / 16.0, "9:16"),
+            (3.0 / 4.0, "3:4"),
+            (2.0 / 3.0, "2:3"),
+        ]
+        for (target, label) in common {
+            if abs(ratio - target) <= 0.025 {
+                return label
+            }
+        }
+        func gcd(_ a: Int, _ b: Int) -> Int { b == 0 ? a : gcd(b, a % b) }
+        let d = gcd(w, h)
+        let rw = w / d
+        let rh = h / d
+        if rw <= 24 && rh <= 24 {
+            return "\(rw):\(rh)"
+        }
+        return String(format: "%.2f:1", ratio)
+    }
+
     private func drawDimensionHUD(in context: CGContext, selectionRect: CGRect) {
-        let text = CaptureSelectionChromeLayout.dimensionText(for: selectionRect.size) as NSString
+        let baseText = CaptureSelectionChromeLayout.dimensionText(for: selectionRect.size)
+        let combined: String
+        if let ratio = Self.formattedAspectRatio(for: selectionRect.size) {
+            combined = "\(baseText) · \(ratio)"
+        } else {
+            combined = baseText
+        }
+        let text = combined as NSString
         let font = NSFont.safeMonospacedDigitSystemFont(ofSize: 12, weight: .semibold)
         let attributes: [NSAttributedString.Key: Any] = [
             .font: font,

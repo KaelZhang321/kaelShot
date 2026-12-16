@@ -11,7 +11,21 @@ struct HistoryView: View {
     @State private var anchorID: UUID?
     @State private var columns = 1
     @State private var isDropTargeted = false
+    @State private var showInspector = true
+    @State private var searchDraft = ""
+    @State private var showBatchFolderPopover = false
+    @State private var batchFolderDraft = ""
     @FocusState private var isGridFocused: Bool
+
+    private var inspectedEntry: HistoryEntry? {
+        if let anchorID, let found = coordinator.entries.first(where: { $0.id == anchorID }) {
+            return found
+        }
+        if let firstSelected = selectedEntries.first {
+            return firstSelected
+        }
+        return nil
+    }
 
     private var groupedEntries: [(String, [HistoryEntry])] {
         let calendar = Calendar.current
@@ -48,24 +62,25 @@ struct HistoryView: View {
     }
 
     private var showsCollectionsSection: Bool {
+        guard coordinator.selectedFolder == nil, coordinator.searchQuery.isEmpty else { return false }
         switch coordinator.currentFilter {
         case .all:
-            !coordinator.collections.isEmpty
+            return !coordinator.collections.isEmpty
         case .collections:
-            true
-        case .screenshots, .recordings:
-            false
+            return true
+        case .screenshots, .recordings, .favorites, .aiRecords, .shared, .trash:
+            return false
         }
     }
 
     private var isContentEmpty: Bool {
         switch coordinator.currentFilter {
         case .collections:
-            coordinator.collections.isEmpty
+            return coordinator.collections.isEmpty
         case .all:
-            coordinator.entries.isEmpty && coordinator.collections.isEmpty
-        case .screenshots, .recordings:
-            coordinator.entries.isEmpty
+            return coordinator.entries.isEmpty && (!showsCollectionsSection || coordinator.collections.isEmpty)
+        case .screenshots, .recordings, .favorites, .aiRecords, .shared, .trash:
+            return coordinator.entries.isEmpty
         }
     }
 
@@ -85,75 +100,112 @@ struct HistoryView: View {
                 mainBrowserView
             }
         }
-        .onAppear { coordinator.loadEntries() }
+        .background(DesignTokens.appBackground)
+        .onAppear {
+            searchDraft = coordinator.searchQuery
+            coordinator.loadEntries()
+        }
     }
 
     private var mainBrowserView: some View {
-        VStack(spacing: 0) {
-            filterBar
-            Divider()
+        HStack(spacing: 0) {
+            managementSidebar
+            Rectangle()
+                .fill(DesignTokens.border)
+                .frame(width: 1)
+                .ignoresSafeArea()
 
-            if let progress = coordinator.pdfImportProgress {
-                pdfImportProgressBanner(progress)
-                Divider()
-            }
+            VStack(spacing: 0) {
+                filterBar
+                Rectangle()
+                    .fill(DesignTokens.border)
+                    .frame(height: 1)
 
-            if let error = coordinator.pdfImportError {
-                pdfImportErrorBanner(error)
-                Divider()
-            }
+                if let progress = coordinator.pdfImportProgress {
+                    pdfImportProgressBanner(progress)
+                    Divider()
+                }
 
-            if isContentEmpty {
-                emptyState
-            } else {
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 16) {
-                            if showsCollectionsSection, !coordinator.collections.isEmpty {
-                                collectionsSection
-                            }
+                if let error = coordinator.pdfImportError {
+                    pdfImportErrorBanner(error)
+                    Divider()
+                }
 
-                            if coordinator.currentFilter != .collections {
-                                ForEach(groupedEntries, id: \.0) { section, entries in
-                                    sectionView(title: section, count: entries.count, entries: entries)
+                if isContentEmpty {
+                    emptyState
+                } else {
+                    ScrollViewReader { proxy in
+                        ScrollView {
+                            LazyVStack(alignment: .leading, spacing: 16) {
+                                if showsCollectionsSection, !coordinator.collections.isEmpty {
+                                    collectionsSection
+                                }
+
+                                if coordinator.currentFilter != .collections {
+                                    ForEach(groupedEntries, id: \.0) { section, entries in
+                                        sectionView(title: section, count: entries.count, entries: entries)
+                                    }
                                 }
                             }
+                            .padding(16)
+                            .background(GeometryReader { geo in
+                                Color.clear.onAppear { updateColumns(geo.size.width) }
+                                    .onChange(of: geo.size.width) { _, width in updateColumns(width) }
+                            })
                         }
-                        .padding(16)
-                        .background(GeometryReader { geo in
-                            Color.clear.onAppear { updateColumns(geo.size.width) }
-                                .onChange(of: geo.size.width) { _, width in updateColumns(width) }
-                        })
+                        .focusable()
+                        .focused($isGridFocused)
+                        .focusEffectDisabled()
+                        .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow]) { press in
+                            moveSelection(press.key, extending: press.modifiers.contains(.shift))
+                            if let anchorID { proxy.scrollTo(anchorID) }
+                            return .handled
+                        }
+                        .onKeyPress(.space) {
+                            onQuickLook(selectedEntries.compactMap { coordinator.fullImageURL(for: $0) })
+                            return .handled
+                        }
+                        // The Mac backspace key sends U+007F, not `.delete` (U+0008).
+                        .onKeyPress(keys: [.delete, .deleteForward, KeyEquivalent("\u{7F}")]) { _ in
+                            guard !selection.isEmpty else { return .ignored }
+                            if coordinator.currentFilter == .trash {
+                                confirmDelete(selectedEntries)
+                            } else {
+                                coordinator.moveToTrash(selectedEntries)
+                                selection.removeAll()
+                            }
+                            return .handled
+                        }
                     }
-                    .focusable()
-                    .focused($isGridFocused)
-                    .focusEffectDisabled()
-                    .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow]) { press in
-                        moveSelection(press.key, extending: press.modifiers.contains(.shift))
-                        if let anchorID { proxy.scrollTo(anchorID) }
-                        return .handled
-                    }
-                    .onKeyPress(.space) {
-                        onQuickLook(selectedEntries.compactMap { coordinator.fullImageURL(for: $0) })
-                        return .handled
-                    }
-                    // The Mac backspace key sends U+007F, not `.delete` (U+0008).
-                    .onKeyPress(keys: [.delete, .deleteForward, KeyEquivalent("\u{7F}")]) { _ in
-                        guard !selection.isEmpty else { return .ignored }
-                        confirmDelete(selectedEntries)
-                        return .handled
+                }
+
+                if !selectedEntries.isEmpty {
+                    batchActionBar
+                }
+
+                Rectangle()
+                    .fill(DesignTokens.border)
+                    .frame(height: 1)
+                statusBar
+            }
+            .background(DesignTokens.appBackground)
+
+            if showInspector, let entry = inspectedEntry {
+                Rectangle()
+                    .fill(DesignTokens.border)
+                    .frame(width: 1)
+                HistoryDetailInspectorView(entry: entry, coordinator: coordinator) {
+                    withAnimation(DesignTokens.Motion.panelExpand) {
+                        showInspector = false
                     }
                 }
             }
-
-            Divider()
-            statusBar
         }
         .overlay {
             if isDropTargeted {
                 RoundedRectangle(cornerRadius: 10)
-                    .strokeBorder(Color.accentColor, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
-                    .background(Color.accentColor.opacity(0.08))
+                    .strokeBorder(DesignTokens.primary, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
+                    .background(DesignTokens.primary.opacity(0.08))
                     .padding(6)
                     .allowsHitTesting(false)
             }
@@ -161,79 +213,481 @@ struct HistoryView: View {
         .onDrop(of: [.fileURL], isTargeted: $isDropTargeted, perform: handlePDFDrop)
     }
 
-    // MARK: - Filter Bar
+    // MARK: - Management Center Sidebar
 
-    private var filterBar: some View {
-        HStack(spacing: 8) {
-            HStack(spacing: 1) {
-                filterButton("All", filter: .all, count: coordinator.entryCount(for: .all))
-                filterButton("Screenshots", filter: .screenshots, count: coordinator.entryCount(for: .screenshots))
-                filterButton("Recordings", filter: .recordings, count: coordinator.entryCount(for: .recordings))
-                filterButton("PDFs", filter: .collections, count: coordinator.entryCount(for: .collections))
+    private var managementSidebar: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                sidebarRow(title: "All Captures", icon: "square.grid.2x2.fill", filter: .all, tint: DesignTokens.primary)
+                sidebarRow(title: "Favorites", icon: "star.fill", filter: .favorites, tint: DesignTokens.warning)
+                sidebarRow(title: "Screenshots", icon: "camera.fill", filter: .screenshots, tint: .blue)
+                sidebarRow(title: "Recordings", icon: "record.circle.fill", filter: .recordings, tint: .red)
+                sidebarRow(title: "PDFs", icon: "doc.richtext.fill", filter: .collections, tint: .purple)
+                sidebarRow(title: "AI Records", icon: "sparkles", filter: .aiRecords, tint: DesignTokens.primaryHover)
+                sidebarRow(title: "Shared Links", icon: "icloud.fill", filter: .shared, tint: .cyan)
             }
-            .padding(2)
-            .background(.quaternary.opacity(0.5))
-            .clipShape(RoundedRectangle(cornerRadius: 6))
+
+            if !coordinator.folders.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Folders")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .textCase(.uppercase)
+                        .padding(.horizontal, 10)
+                    ScrollView {
+                        VStack(spacing: 2) {
+                            ForEach(coordinator.folders, id: \.self) { folder in
+                                let isSelected = coordinator.selectedFolder == folder
+                                Button {
+                                    coordinator.setSelectedFolder(isSelected ? nil : folder)
+                                } label: {
+                                    HStack(spacing: 8) {
+                                        Image(systemName: "folder.fill")
+                                            .font(.system(size: 11.5))
+                                            .foregroundStyle(isSelected ? DesignTokens.primaryHover : .secondary)
+                                        Text(folder)
+                                            .font(.system(size: 12.5, weight: isSelected ? .semibold : .regular))
+                                            .lineLimit(1)
+                                        Spacer()
+                                    }
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 6)
+                                    .preferencesSidebarSelectionBackground(isSelected: isSelected, isHovered: false)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                    .frame(maxHeight: 140)
+                }
+            }
+
+            if !coordinator.allTags.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Tags")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(.tertiary)
+                        .padding(.horizontal, 10)
+                        .padding(.top, 4)
+
+                    ScrollView {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 64), spacing: 5)], alignment: .leading, spacing: 5) {
+                            ForEach(coordinator.allTags, id: \.self) { tag in
+                                let isSelected = coordinator.selectedTag == tag
+                                Button {
+                                    coordinator.setSelectedTag(isSelected ? nil : tag)
+                                    selection.removeAll()
+                                } label: {
+                                    Text("#\(tag)")
+                                        .font(.system(size: 11, weight: isSelected ? .semibold : .medium))
+                                        .foregroundStyle(isSelected ? .white : .secondary)
+                                        .lineLimit(1)
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 3)
+                                        .background(
+                                            isSelected ? DesignTokens.primary : DesignTokens.cardBackground,
+                                            in: Capsule()
+                                        )
+                                        .overlay(
+                                            Capsule().stroke(isSelected ? DesignTokens.primary : DesignTokens.border, lineWidth: 0.75)
+                                        )
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(.horizontal, 8)
+                    }
+                    .frame(maxHeight: 96)
+                }
+            }
 
             Spacer()
 
-            if !selectedScreenshots.isEmpty {
-                Button {
-                    coordinator.exportAsPDF(selectedScreenshots)
-                } label: {
-                    Label(
-                        String(localized: "Export PDF (\(selectedScreenshots.count))"),
-                        systemImage: "doc.richtext"
-                    )
-                    .font(.system(size: 11.5, weight: .medium))
+            Rectangle()
+                .fill(DesignTokens.border)
+                .frame(height: 1)
+
+            sidebarRow(title: "Trash", icon: "trash.fill", filter: .trash, tint: .secondary)
+
+            storageCard
+        }
+        .padding(.horizontal, 10)
+        .padding(.top, 36)
+        .padding(.bottom, 12)
+        .frame(width: 204)
+        .background(DesignTokens.sidebarBackground)
+    }
+
+    private func sidebarRow(
+        title: LocalizedStringKey,
+        icon: String,
+        filter: HistoryFilter,
+        tint: Color
+    ) -> some View {
+        let isSelected = coordinator.currentFilter == filter
+            && coordinator.selectedFolder == nil
+            && coordinator.selectedTag == nil
+        let count = coordinator.entryCount(for: filter)
+        return Button {
+            coordinator.setFilter(filter)
+            selection.removeAll()
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: icon)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(isSelected ? tint : .secondary)
+                    .frame(width: 18)
+                Text(title)
+                    .font(.system(size: 12.5, weight: isSelected ? .semibold : .regular))
+                    .foregroundStyle(isSelected ? Color.primary : Color.primary.opacity(0.84))
+                    .lineLimit(1)
+                Spacer()
+                if count > 0 {
+                    Text("\(count)")
+                        .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                        .foregroundStyle(.secondary)
                 }
-                .buttonStyle(.bordered)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6.5)
+            .preferencesSidebarSelectionBackground(isSelected: isSelected, isHovered: false)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var storageCard: some View {
+        let breakdown = coordinator.storageBreakdown
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Storage")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Text(formattedSize(breakdown.totalBytes))
+                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(.primary)
+            }
+            HStack(spacing: 6) {
+                Text("\(breakdown.activeCount) active")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.secondary)
+                if breakdown.trashCount > 0 {
+                    Text("· \(breakdown.trashCount) trash")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(DesignTokens.warning)
+                }
+            }
+        }
+        .padding(10)
+        .background(DesignTokens.cardBackground, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .stroke(DesignTokens.border, lineWidth: 0.75)
+        )
+    }
+
+    private var batchActionBar: some View {
+        HStack(spacing: 10) {
+            Text("\(selectedEntries.count) selected")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.primary)
+            Spacer()
+            if coordinator.currentFilter == .trash {
+                Button {
+                    coordinator.restoreFromTrash(selectedEntries)
+                    selection.removeAll()
+                } label: {
+                    Label("Restore", systemImage: "arrow.uturn.backward")
+                        .font(.system(size: 11.5))
+                }
                 .controlSize(.small)
-                .help("Export Selected Screenshots as PDF")
-            }
 
-            Button {
-                coordinator.importPDFWithPanel()
-            } label: {
-                Label(String(localized: "Import PDF"), systemImage: "doc.badge.plus")
-                    .font(.system(size: 11.5, weight: .medium))
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
-            .help("Import a PDF file into Screenshot History")
+                Button(role: .destructive) {
+                    confirmDelete(selectedEntries)
+                } label: {
+                    Label("Delete Permanently", systemImage: "trash")
+                        .font(.system(size: 11.5))
+                }
+                .controlSize(.small)
+            } else {
+                Button {
+                    coordinator.setFavorite(true, for: selectedEntries)
+                } label: {
+                    Label("Favorite", systemImage: "star")
+                        .font(.system(size: 11.5))
+                }
+                .controlSize(.small)
 
-            Button {
-                coordinator.clearAll()
-            } label: {
-                Image(systemName: "trash")
-                    .font(.system(size: 12))
+                Button {
+                    batchFolderDraft = ""
+                    showBatchFolderPopover.toggle()
+                } label: {
+                    Label("Move to Folder", systemImage: "folder.badge.plus")
+                        .font(.system(size: 11.5))
+                }
+                .controlSize(.small)
+                .popover(isPresented: $showBatchFolderPopover, arrowEdge: .top) {
+                    batchFolderPopover
+                }
+
+                if !selectedScreenshots.isEmpty {
+                    Button {
+                        coordinator.exportAsPDF(selectedScreenshots)
+                    } label: {
+                        Label("Export PDF", systemImage: "doc.richtext")
+                            .font(.system(size: 11.5))
+                    }
+                    .controlSize(.small)
+
+                    let plugins = coordinator.enabledHistoryPlugins()
+                    if !plugins.isEmpty {
+                        Menu {
+                            ForEach(plugins) { plugin in
+                                Button {
+                                    coordinator.sendToPlugin(plugin, entries: selectedScreenshots)
+                                } label: {
+                                    Label(plugin.manifest.name, systemImage: plugin.manifest.effectiveIcon)
+                                }
+                            }
+                        } label: {
+                            Label("Run Plugin", systemImage: "puzzlepiece.extension")
+                                .font(.system(size: 11.5))
+                        }
+                        .controlSize(.small)
+                    }
+                }
+
+                Button(role: .destructive) {
+                    coordinator.moveToTrash(selectedEntries)
+                    selection.removeAll()
+                } label: {
+                    Label("Move to Trash", systemImage: "trash")
+                        .font(.system(size: 11.5))
+                }
+                .controlSize(.small)
             }
-            .buttonStyle(.borderless)
-            .foregroundStyle(.secondary)
-            .help("Clear History")
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
+        .background(DesignTokens.elevatedSurface)
+        .overlay(alignment: .top) {
+            Rectangle().fill(DesignTokens.border).frame(height: 1)
+        }
     }
 
-    private func filterButton(_ title: LocalizedStringKey, filter: HistoryFilter, count: Int) -> some View {
-        Button {
-            coordinator.setFilter(filter)
-        } label: {
-            HStack(spacing: 4) {
-                Text(title)
-                    .font(.system(size: 12, weight: .medium))
-                Text("\(count)")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(coordinator.currentFilter == filter ? .secondary : .tertiary)
+    private var batchFolderPopover: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Move to Folder")
+                .font(.system(size: 12.5, weight: .semibold))
+
+            if !coordinator.folders.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(coordinator.folders, id: \.self) { folder in
+                        Button {
+                            coordinator.assignFolder(folder, for: selectedEntries)
+                            showBatchFolderPopover = false
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "folder.fill")
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(DesignTokens.primaryHover)
+                                Text(folder)
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(.primary)
+                                Spacer()
+                            }
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 5)
+                            .background(DesignTokens.hoverBackground.opacity(0.6), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 5)
-            .background(coordinator.currentFilter == filter ? .white.opacity(0.1) : .clear)
-            .clipShape(RoundedRectangle(cornerRadius: 5))
+
+            HStack(spacing: 6) {
+                TextField("New folder name", text: $batchFolderDraft)
+                    .textFieldStyle(.roundedBorder)
+                    .font(.system(size: 12))
+                    .onSubmit {
+                        let trimmed = batchFolderDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !trimmed.isEmpty else { return }
+                        coordinator.assignFolder(trimmed, for: selectedEntries)
+                        showBatchFolderPopover = false
+                    }
+                Button("Apply") {
+                    let trimmed = batchFolderDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !trimmed.isEmpty else { return }
+                    coordinator.assignFolder(trimmed, for: selectedEntries)
+                    showBatchFolderPopover = false
+                }
+                .controlSize(.small)
+                .disabled(batchFolderDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+
+            if selectedEntries.contains(where: { $0.folderName != nil }) {
+                Divider()
+                Button(role: .destructive) {
+                    coordinator.assignFolder(nil, for: selectedEntries)
+                    showBatchFolderPopover = false
+                } label: {
+                    Label("Remove from Folder", systemImage: "folder.badge.minus")
+                        .font(.system(size: 11.5))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(12)
+        .frame(width: 240)
+    }
+
+    // MARK: - Search & Filter Bar
+
+    private var filterBar: some View {
+        HStack(spacing: 10) {
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                TextField("Search text, app, window, notes…", text: $searchDraft)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 12.5))
+                    .onChange(of: searchDraft) { _, newValue in
+                        coordinator.setSearchQuery(newValue)
+                    }
+                if !searchDraft.isEmpty {
+                    Button {
+                        searchDraft = ""
+                        coordinator.setSearchQuery("")
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(DesignTokens.cardBackground, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .stroke(DesignTokens.border, lineWidth: 0.75)
+            )
+            .frame(maxWidth: 320)
+
+            if coordinator.currentFilter != .trash && coordinator.currentFilter != .collections {
+                HStack(spacing: 2) {
+                    timeRangeChip("All", range: .all)
+                    timeRangeChip("Today", range: .today)
+                    timeRangeChip("7D", range: .last7Days)
+                    timeRangeChip("30D", range: .last30Days)
+                }
+                .padding(2)
+                .background(DesignTokens.cardBackground, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .stroke(DesignTokens.border, lineWidth: 0.75)
+                )
+
+                Button {
+                    coordinator.setOnlyWithOCR(!coordinator.onlyWithOCR)
+                    selection.removeAll()
+                } label: {
+                    Label("Has OCR", systemImage: "text.viewfinder")
+                        .font(.system(size: 11, weight: coordinator.onlyWithOCR ? .semibold : .medium))
+                        .foregroundStyle(coordinator.onlyWithOCR ? .white : .secondary)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 5)
+                        .background(
+                            coordinator.onlyWithOCR ? DesignTokens.primary : DesignTokens.cardBackground,
+                            in: RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                .stroke(coordinator.onlyWithOCR ? DesignTokens.primary : DesignTokens.border, lineWidth: 0.75)
+                        )
+                }
+                .buttonStyle(.plain)
+                .help("Only show captures with indexed OCR text")
+
+                Button {
+                    coordinator.setOnlyAnnotated(!coordinator.onlyAnnotated)
+                    selection.removeAll()
+                } label: {
+                    Label("Annotated", systemImage: "pencil.and.outline")
+                        .font(.system(size: 11, weight: coordinator.onlyAnnotated ? .semibold : .medium))
+                        .foregroundStyle(coordinator.onlyAnnotated ? .white : .secondary)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 5)
+                        .background(
+                            coordinator.onlyAnnotated ? DesignTokens.primary : DesignTokens.cardBackground,
+                            in: RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                .stroke(coordinator.onlyAnnotated ? DesignTokens.primary : DesignTokens.border, lineWidth: 0.75)
+                        )
+                }
+                .buttonStyle(.plain)
+                .help("Only show annotated captures")
+            }
+
+            Spacer()
+
+            if coordinator.currentFilter == .trash {
+                Button(role: .destructive) {
+                    coordinator.emptyTrash()
+                    selection.removeAll()
+                } label: {
+                    Label("Empty Trash", systemImage: "trash.slash")
+                        .font(.system(size: 11.5, weight: .medium))
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .disabled(coordinator.entries.isEmpty)
+            } else {
+                Button {
+                    coordinator.importPDFWithPanel()
+                } label: {
+                    Label(String(localized: "Import PDF"), systemImage: "doc.badge.plus")
+                        .font(.system(size: 11.5, weight: .medium))
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .help("Import a PDF file into Screenshot History")
+            }
+
+            Button {
+                withAnimation(DesignTokens.Motion.panelExpand) {
+                    showInspector.toggle()
+                }
+            } label: {
+                Image(systemName: "sidebar.right")
+                    .font(.system(size: 13))
+                    .foregroundStyle(showInspector ? DesignTokens.primaryHover : .secondary)
+            }
+            .buttonStyle(.borderless)
+            .help("Toggle Details Inspector")
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+    }
+
+    private func timeRangeChip(_ title: LocalizedStringKey, range: HistoryTimeRange) -> some View {
+        let active = coordinator.timeRange == range
+        return Button {
+            coordinator.setTimeRange(range)
+        } label: {
+            Text(title)
+                .font(.system(size: 11, weight: active ? .semibold : .medium))
+                .foregroundStyle(active ? .white : .secondary)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(active ? DesignTokens.primary : Color.clear, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
         }
         .buttonStyle(.plain)
-        .foregroundStyle(coordinator.currentFilter == filter ? .primary : .secondary)
     }
 
     // MARK: - PDF Import Banners
@@ -493,7 +947,37 @@ struct HistoryView: View {
     private var emptyState: some View {
         VStack(spacing: 8) {
             Spacer()
-            if coordinator.currentFilter == .collections {
+            if !coordinator.searchQuery.isEmpty {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 28))
+                    .foregroundStyle(.tertiary)
+                    .padding(.bottom, 4)
+                Text("No matching captures")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(.secondary)
+                Text("Try a different keyword or clear the active filters.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.tertiary)
+                Button("Clear Search") {
+                    searchDraft = ""
+                    coordinator.setSearchQuery("")
+                    coordinator.setTimeRange(.all)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+                .padding(.top, 6)
+            } else if coordinator.currentFilter == .trash {
+                Image(systemName: "trash")
+                    .font(.system(size: 28))
+                    .foregroundStyle(.tertiary)
+                    .padding(.bottom, 4)
+                Text("Trash is empty")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(.secondary)
+                Text("Deleted captures stay here until you restore or empty Trash.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.tertiary)
+            } else if coordinator.currentFilter == .collections {
                 Image(systemName: "doc.richtext")
                     .font(.system(size: 28))
                     .foregroundStyle(.tertiary)
@@ -551,7 +1035,8 @@ struct HistoryView: View {
             Spacer()
 
             let retention = HistoryRetention(rawValue: coordinator.settings.historyRetention) ?? .oneMonth
-            Text("Keeping \(retention.label.lowercased())")
+            let localizedRetention = String(localized: String.LocalizationValue(retention.label))
+            Text("Keeping \(localizedRetention)")
                 .font(.system(size: 11))
                 .foregroundStyle(.quaternary)
         }

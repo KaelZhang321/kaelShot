@@ -31,6 +31,8 @@ final class AnnotationEditorWindow: NSPanel, NSWindowDelegate {
         captureDate: Date = Date(),
         screenshotOutput: ScreenshotOutputOptions,
         screenshotFilenameTemplate: String,
+        autoSmartRedact: Bool = false,
+        onAI: ((CGImage) -> Void)? = nil,
         onSave: @escaping (CGImage) -> Bool,
         onCopy: @escaping (CGImage) -> Void,
         onPin: @escaping (CGImage, CGRect?) -> Void,
@@ -70,7 +72,7 @@ final class AnnotationEditorWindow: NSPanel, NSWindowDelegate {
         )
         identifier = DockPresenceController.windowIdentifier
 
-        self.title = "Annotate"
+        self.title = String(localized: "Annotate")
         self.isReleasedWhenClosed = false
         // Use .normal level so the window stays visible when app loses focus
         self.level = .normal
@@ -99,6 +101,8 @@ final class AnnotationEditorWindow: NSPanel, NSWindowDelegate {
             captureDate: captureDate,
             screenshotOutput: screenshotOutput,
             screenshotFilenameTemplate: screenshotFilenameTemplate,
+            autoSmartRedact: autoSmartRedact,
+            onAI: onAI,
             onSave: { [weak self] rendered in
                 // `onSave` may cancel (e.g. the user dismisses an "overwrite
                 // vs. save a copy" prompt) — only close the window when a

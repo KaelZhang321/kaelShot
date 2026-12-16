@@ -9,7 +9,7 @@ struct TranslationOnboardingView: View {
             VStack(spacing: 8) {
                 Text("How to use Translate")
                     .font(.system(size: 24, weight: .bold))
-                Text("Translate text from any screenshot without leaving kaelShot")
+                Text("Translate text from any screenshot without leaving Kael Shot")
                     .font(.system(size: 14))
                     .foregroundStyle(.secondary)
             }

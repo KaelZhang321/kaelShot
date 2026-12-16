@@ -2,6 +2,7 @@
 import AppKit
 import SwiftUI
 import CaptureKit
+import PluginKit
 import SharedKit
 import ShareKit
 
@@ -24,8 +25,16 @@ final class QuickAccessWindow: NSPanel {
     var onDismissedUnused: (() -> Void)?
     /// Called with the public URL string when a cloud upload succeeds.
     var onUploadSucceeded: ((String) -> Void)?
+    /// Called when the user invokes an installed plugin from Quick Access.
+    var onRunPlugin: ((InstalledPlugin) -> Void)?
+    var onRunWorkflow: ((CaptureWorkflow) -> Void)?
+    var onCopyFilePath: (() -> Void)?
+    var onSmartRedact: (() -> Void)?
+    var onAI: (() -> Void)?
+    var onRetake: (() -> Void)?
 
     private var autoDismissTimer: Timer?
+    private var isOverlayLocked = false
     private var alphaValueBeforeDrag: CGFloat?
     private var transitionWindow: QuickAccessTransitionWindow?
     private var closeAnimationID = UUID()
@@ -41,7 +50,9 @@ final class QuickAccessWindow: NSPanel {
         settings: AppSettings,
         screen: NSScreen?,
         shareCoordinator: ShareCoordinator?,
-        autoUpload: Bool
+        autoUpload: Bool,
+        enabledPlugins: [InstalledPlugin] = [],
+        enabledWorkflows: [CaptureWorkflow] = []
     ) {
         self.settings = settings
         self.anchoredPosition = settings.quickAccessPosition
@@ -115,7 +126,16 @@ final class QuickAccessWindow: NSPanel {
             targetLanguageDisplay: targetDisplay,
             shareCoordinator: shareCoordinator,
             autoUpload: autoUpload,
+            enabledPlugins: enabledPlugins,
+            enabledWorkflows: enabledWorkflows,
             onUploadSucceeded: { [weak self] url in self?.onUploadSucceeded?(url) },
+            onRunPlugin: { [weak self] plugin in self?.onRunPlugin?(plugin) },
+            onRunWorkflow: { [weak self] wf in self?.onRunWorkflow?(wf) },
+            onCopyFilePath: { [weak self] in self?.onCopyFilePath?() },
+            onSmartRedact: { [weak self] in self?.onSmartRedact?() },
+            onAI: { [weak self] in self?.onAI?() },
+            onRetake: { [weak self] in self?.onRetake?() },
+            onLockChanged: { [weak self] locked in self?.setOverlayLocked(locked) },
             onCopy:      { [weak self] in self?.onCopy?() },
             onSave:      { [weak self] in self?.onSave?() },
             onSaveAs:    { [weak self] in self?.onSaveAs?() },
@@ -130,7 +150,9 @@ final class QuickAccessWindow: NSPanel {
             onClose:     { [weak self] in self?.onClose?() }
         )
 
-        let hostingView = NSHostingView(rootView: view)
+        let hostingView = NSHostingView(
+            rootView: view.environment(\.locale, settings.appLanguage.locale)
+        )
         hostingView.wantsLayer = true
         hostingView.layer?.backgroundColor = NSColor.clear.cgColor
         hostingView.layer?.cornerRadius = Self.cornerRadius
@@ -416,16 +438,49 @@ final class QuickAccessWindow: NSPanel {
         }
     }
 
+    private func setOverlayLocked(_ locked: Bool) {
+        isOverlayLocked = locked
+        if locked {
+            stopAutoDismissTimer()
+        } else {
+            scheduleAutoDismissTimerIfNeeded()
+        }
+    }
+
+    override func keyDown(with event: NSEvent) {
+        let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        if modifiers.isEmpty {
+            if event.keyCode == 53 {
+                EscapeKeyPressSwallower.shared.swallowRemainder(of: event)
+                onClose?()
+                return
+            }
+            switch event.charactersIgnoringModifiers?.lowercased() {
+            case "c": onCopy?(); return
+            case "s": onSave?(); return
+            case "e": onAnnotate?(); return
+            case "t": onOCR?(); return
+            case "r": onTranslate?(); return
+            case "b": onSmartRedact?(); return
+            case "a": onAI?(); return
+            case "p": onPin?(); return
+            case "d": onClose?(); return
+            default: break
+            }
+        }
+        super.keyDown(with: event)
+    }
+
     private func scheduleAutoDismissTimerIfNeeded() {
         stopAutoDismissTimer()
-        guard !isClosing, alphaValueBeforeDrag == nil, settings.quickAccessAutoClose else { return }
+        guard !isClosing, !isOverlayLocked, alphaValueBeforeDrag == nil, settings.quickAccessAutoClose else { return }
 
         autoDismissTimer = Timer.scheduledTimer(
             withTimeInterval: TimeInterval(settings.quickAccessAutoCloseInterval),
             repeats: false
         ) { [weak self] _ in
             Task { @MainActor in
-                guard let self, !self.isClosing, self.alphaValueBeforeDrag == nil else { return }
+                guard let self, !self.isClosing, !self.isOverlayLocked, self.alphaValueBeforeDrag == nil else { return }
                 self.onClose?()
             }
         }

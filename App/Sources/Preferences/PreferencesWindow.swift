@@ -8,10 +8,22 @@ final class PreferencesWindow {
     private var window: NSWindow?
     private let settings: AppSettings
     private let permissionManager: PermissionManager
+    private let pluginCoordinator: PluginCoordinator?
+    private let workflowCoordinator: WorkflowCoordinator?
+    private let historyCoordinator: HistoryCoordinator?
 
-    init(settings: AppSettings, permissionManager: PermissionManager) {
+    init(
+        settings: AppSettings,
+        permissionManager: PermissionManager,
+        pluginCoordinator: PluginCoordinator? = nil,
+        workflowCoordinator: WorkflowCoordinator? = nil,
+        historyCoordinator: HistoryCoordinator? = nil
+    ) {
         self.settings = settings
         self.permissionManager = permissionManager
+        self.pluginCoordinator = pluginCoordinator
+        self.workflowCoordinator = workflowCoordinator
+        self.historyCoordinator = historyCoordinator
     }
 
     func show(tab: PreferencesTab? = nil) {
@@ -28,35 +40,32 @@ final class PreferencesWindow {
         }
 
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 680, height: 480),
-            styleMask: [.titled, .closable],
+            contentRect: NSRect(x: 0, y: 0, width: 780, height: 580),
+            styleMask: [.titled, .closable, .resizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
-        window.identifier = DockPresenceController.windowIdentifier
-        window.title = String(localized: "kaelShot Settings")
-        window.minSize = NSSize(width: 680, height: 480)
-        window.maxSize = NSSize(width: 680, height: 480)
+        // Keep Settings independent from DockPresenceController so toggling
+        // "Show Dock Icon" in General settings immediately shows/hides the Dock tile.
+        window.title = String(localized: "Kael Shot Settings")
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.isMovableByWindowBackground = true
+        window.backgroundColor = DesignTokens.appBackgroundNS
+        window.minSize = NSSize(width: 720, height: 500)
+        window.maxSize = NSSize(width: 980, height: 820)
         window.isReleasedWhenClosed = false
         window.center()
 
-        // Liquid Glass-inspired background
-        let visualEffect = NSVisualEffectView()
-        visualEffect.blendingMode = .behindWindow
-        visualEffect.material = .sidebar
-        visualEffect.state = .active
-        window.contentView = visualEffect
-
-        let viewModel = PreferencesViewModel(settings: settings, permissionManager: permissionManager)
+        let viewModel = PreferencesViewModel(
+            settings: settings,
+            permissionManager: permissionManager,
+            pluginCoordinator: pluginCoordinator,
+            workflowCoordinator: workflowCoordinator,
+            historyCoordinator: historyCoordinator
+        )
         let hostingView = NSHostingView(rootView: PreferencesView(viewModel: viewModel, initialTab: tab))
-        hostingView.translatesAutoresizingMaskIntoConstraints = false
-        visualEffect.addSubview(hostingView)
-        NSLayoutConstraint.activate([
-            hostingView.topAnchor.constraint(equalTo: visualEffect.topAnchor),
-            hostingView.bottomAnchor.constraint(equalTo: visualEffect.bottomAnchor),
-            hostingView.leadingAnchor.constraint(equalTo: visualEffect.leadingAnchor),
-            hostingView.trailingAnchor.constraint(equalTo: visualEffect.trailingAnchor),
-        ])
+        window.contentView = hostingView
 
         self.window = window
         window.makeKeyAndOrderFront(nil)

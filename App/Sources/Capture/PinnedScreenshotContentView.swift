@@ -19,12 +19,12 @@ final class PinnedScreenshotContentView: NSView {
         super.hitTest(point) == nil ? nil : self
     }
 
-    init(image: CGImage, frame: NSRect) {
+    init(image: CGImage, frame: NSRect, cornerRadius: CGFloat = 8) {
         imageView = NSImageView(frame: frame)
         super.init(frame: frame)
 
         wantsLayer = true
-        layer?.cornerRadius = 8
+        layer?.cornerRadius = max(0, cornerRadius)
         layer?.masksToBounds = true
         layer?.borderWidth = 1
         layer?.borderColor = NSColor.white.withAlphaComponent(0.15).cgColor

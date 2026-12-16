@@ -1,8 +1,14 @@
 import AppKit
 
+extension Notification.Name {
+    /// Posted when `AppSettings.showDockIcon` changes so the Dock icon shows/hides live.
+    static let dockIconVisibilityChanged = Notification.Name("dockIconVisibilityChanged")
+}
+
 /// Shows kaelShot in the Dock and the Cmd+Tab switcher while an editor-style
 /// window (Annotate, Screenshot History, Settings, the recording editor) is
-/// open, and returns to a menu-bar-only app once the last one closes.
+/// open — or permanently when `alwaysShowInDock` is enabled — and returns to
+/// a menu-bar-only app once the last editor closes when disabled.
 ///
 /// Windows opt in by setting `identifier` to `windowIdentifier`, so auxiliary
 /// panels such as the color picker, OCR overlay, or Quick Access never count.
@@ -10,10 +16,13 @@ import AppKit
 final class DockPresenceController {
     static let windowIdentifier = NSUserInterfaceItemIdentifier("com.kaelzhang.kaelshot.dockPresence")
 
-    private var observers: [NSObjectProtocol] = []
+    private let alwaysShowInDock: () -> Bool
+    nonisolated(unsafe) private var defaultCenterObservers: [NSObjectProtocol] = []
+    nonisolated(unsafe) private var workspaceObservers: [NSObjectProtocol] = []
     private var updateScheduled = false
 
-    init() {
+    init(alwaysShowInDock: @escaping () -> Bool = { false }) {
+        self.alwaysShowInDock = alwaysShowInDock
         let windowNotifications: [Notification.Name] = [
             NSWindow.didBecomeKeyNotification,
             NSWindow.willCloseNotification,
@@ -22,7 +31,7 @@ final class DockPresenceController {
             NSWindow.didDeminiaturizeNotification,
         ]
         for name in windowNotifications + [NSApplication.didUnhideNotification] {
-            observers.append(NotificationCenter.default.addObserver(
+            defaultCenterObservers.append(NotificationCenter.default.addObserver(
                 forName: name,
                 object: nil,
                 queue: .main
@@ -32,7 +41,16 @@ final class DockPresenceController {
                 }
             })
         }
-        observers.append(NSWorkspace.shared.notificationCenter.addObserver(
+        defaultCenterObservers.append(NotificationCenter.default.addObserver(
+            forName: .dockIconVisibilityChanged,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.applyPolicy(preservingFrontWindow: true)
+            }
+        })
+        workspaceObservers.append(NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.activeSpaceDidChangeNotification,
             object: nil,
             queue: .main
@@ -41,6 +59,23 @@ final class DockPresenceController {
                 self?.scheduleUpdate()
             }
         })
+        if alwaysShowInDock() {
+            applyPolicy()
+            // On macOS 15/26/27, promoting an LSUIElement app to `.regular`
+            // synchronously inside `applicationDidFinishLaunching` can be
+            // ignored before the first run-loop turn completes; re-apply once
+            // AppKit finishes launching.
+            scheduleUpdate()
+        }
+    }
+
+    deinit {
+        for observer in defaultCenterObservers {
+            NotificationCenter.default.removeObserver(observer)
+        }
+        for observer in workspaceObservers {
+            NSWorkspace.shared.notificationCenter.removeObserver(observer)
+        }
     }
 
     /// Where the tagged windows sit relative to the Space the user is on.
@@ -78,8 +113,10 @@ final class DockPresenceController {
         windows: [NSWindow],
         appIsHidden: Bool,
         current: NSApplication.ActivationPolicy,
-        activeSpace: ActiveSpace = .normal
+        activeSpace: ActiveSpace = .normal,
+        alwaysShowInDock: Bool = false
     ) -> NSApplication.ActivationPolicy {
+        if alwaysShowInDock { return .regular }
         // Hiding the app orders every window out; keep the Dock tile so the
         // user can bring the hidden editor back.
         if appIsHidden { return current }
@@ -120,19 +157,28 @@ final class DockPresenceController {
         }
     }
 
-    private func applyPolicy() {
+    private func applyPolicy(preservingFrontWindow: Bool = false) {
         let current = NSApp.activationPolicy()
         let policy = Self.policy(
             windows: NSApp.windows,
             appIsHidden: NSApp.isHidden,
             current: current,
-            activeSpace: Self.activeSpace(of: NSApp.windows)
+            activeSpace: Self.activeSpace(of: NSApp.windows),
+            alwaysShowInDock: alwaysShowInDock()
         )
         guard current != policy else { return }
+        let frontWindow = preservingFrontWindow ? (NSApp.keyWindow ?? NSApp.mainWindow) : nil
         NSApp.setActivationPolicy(policy)
-        // Switching to `.regular` does not always bring the app forward.
+        // Switching between `.regular` and `.accessory` can deactivate or drop
+        // window ordering on macOS; keep the active window in front smoothly.
         if policy == .regular {
             NSApp.activate(ignoringOtherApps: true)
+            frontWindow?.makeKeyAndOrderFront(nil)
+        } else if let frontWindow, frontWindow.isVisible {
+            DispatchQueue.main.async {
+                NSApp.activate(ignoringOtherApps: true)
+                frontWindow.makeKeyAndOrderFront(nil)
+            }
         }
     }
 }

@@ -10,8 +10,13 @@ extension Notification.Name {
 
 @MainActor
 final class MenuBarController: NSObject {
+    static let statusItemAutosaveName = "com.kaelzhang.kaelshot.statusItem"
+
     private var statusItem: NSStatusItem?
     private let settings: AppSettings
+
+    /// Exposed internally so tests can verify the status bar icon and attached menu.
+    var activeStatusItem: NSStatusItem? { statusItem }
     private let captureCoordinator: CaptureCoordinator
     private let recordingCoordinator: RecordingCoordinator
     private let ocrCoordinator: OCRCoordinator
@@ -62,16 +67,46 @@ final class MenuBarController: NSObject {
     }
 
     private func setupStatusItem() {
-        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        if let button = statusItem?.button {
-            button.image = NSImage(named: "MenuBarIcon")
-            button.image?.size = NSSize(width: 18, height: 18)
-            button.image?.isTemplate = true
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        item.autosaveName = Self.statusItemAutosaveName
+        item.isVisible = true
+        if let button = item.button {
+            button.image = Self.makeStatusBarIcon()
+            button.imagePosition = .imageOnly
+            button.toolTip = "Kael Shot"
+            button.setAccessibilityLabel("Kael Shot")
         }
-        statusItem?.menu = buildMenu()
+        item.menu = buildMenu(includeLifecycleItems: true)
+        statusItem = item
     }
 
-    private func buildMenu() -> NSMenu {
+    /// Ensures the status item remains visible if enabled in user settings.
+    func ensureStatusItemVisibleIfEnabled() {
+        applyVisibility()
+        if settings.showMenuBarIcon {
+            statusItem?.isVisible = true
+        }
+    }
+
+    /// Loads the custom MenuBarIcon template asset and falls back to an SF Symbol
+    /// so the status bar icon is never blank or invisible.
+    static func makeStatusBarIcon() -> NSImage? {
+        let image = NSImage(named: "MenuBarIcon")
+            ?? NSImage(systemSymbolName: "camera.viewfinder", accessibilityDescription: "Kael Shot")
+        image?.size = NSSize(width: 18, height: 18)
+        image?.isTemplate = true
+        return image
+    }
+
+    /// Builds a refreshed menu suitable for the Dock icon right-click menu.
+    /// Omits the Quit item because macOS always appends Quit to Dock menus.
+    func buildDockMenu() -> NSMenu {
+        let menu = buildMenu(includeLifecycleItems: false)
+        menuWillOpen(menu)
+        return menu
+    }
+
+    private func buildMenu(includeLifecycleItems: Bool = true) -> NSMenu {
         let menu = NSMenu()
         menu.delegate = self
 
@@ -92,6 +127,14 @@ final class MenuBarController: NSObject {
         let captureWindow = menuItem(String(localized: "Capture Window"), action: #selector(captureWindow))
         captureWindow.setShortcut(for: .captureWindow)
         menu.addItem(captureWindow)
+
+        let captureWindowUnderCursor = menuItem(
+            String(localized: "Capture Window Under Cursor"),
+            action: #selector(captureWindowUnderCursor)
+        )
+        captureWindowUnderCursor.setShortcut(for: .captureWindowUnderCursor)
+        captureWindowUnderCursor.toolTip = String(localized: "Immediately capture the topmost window beneath the mouse pointer")
+        menu.addItem(captureWindowUnderCursor)
 
         let pinFromClipboard = menuItem(String(localized: "Pin from Clipboard"), action: #selector(pinFromClipboard))
         pinFromClipboard.setShortcut(for: .pinFromClipboard)
@@ -164,9 +207,11 @@ final class MenuBarController: NSObject {
         menu.addItem(.separator())
 
         menu.addItem(menuItem(String(localized: "Preferences..."), action: #selector(openPreferences), key: ",", modifiers: [.command]))
-        menu.addItem(menuItem(String(localized: "About kaelShot"), action: #selector(openAbout)))
-        menu.addItem(.separator())
-        menu.addItem(menuItem(String(localized: "Quit kaelShot"), action: #selector(quitApp), key: "q", modifiers: [.command]))
+        if includeLifecycleItems {
+            menu.addItem(menuItem(String(localized: "About Kael Shot"), action: #selector(openAbout)))
+            menu.addItem(.separator())
+            menu.addItem(menuItem(String(localized: "Quit Kael Shot"), action: #selector(quitApp), key: "q", modifiers: [.command]))
+        }
 
         return menu
     }
@@ -273,6 +318,10 @@ final class MenuBarController: NSObject {
 
     @objc private func captureWindow() {
         captureCoordinator.captureWindow()
+    }
+
+    @objc private func captureWindowUnderCursor() {
+        captureCoordinator.captureWindowUnderCursor()
     }
 
     @objc private func pinFromClipboard() {
@@ -382,6 +431,7 @@ extension MenuBarController: NSMenuDelegate {
             case #selector(captureArea): item.setShortcut(for: .captureArea)
             case #selector(captureFullscreen): item.setShortcut(for: .captureFullscreen)
             case #selector(captureWindow): item.setShortcut(for: .captureWindow)
+            case #selector(captureWindowUnderCursor): item.setShortcut(for: .captureWindowUnderCursor)
             case #selector(pinFromClipboard): item.setShortcut(for: .pinFromClipboard)
             case #selector(editClipboardImage): item.setShortcut(for: .editClipboardImage)
             case #selector(captureText): item.setShortcut(for: .captureText)

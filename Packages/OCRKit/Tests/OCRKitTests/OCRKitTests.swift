@@ -170,6 +170,53 @@ final class OCRKitTests: XCTestCase {
 
         XCTAssertEqual(levels.value, [.accurate, .fast])
     }
+
+    // MARK: - OCRTextFormatter
+
+    func testConvertChineseSymbolsToEnglish() {
+        let input = "你好，世界！测试（全角）：【数组】、引号“内容”与‘单引号’；结束。省略…　空格"
+        let expected = "你好,世界!测试(全角):[数组],引号\"内容\"与'单引号';结束.省略... 空格"
+        XCTAssertEqual(OCRTextFormatter.convertChineseSymbolsToEnglish(input), expected)
+        XCTAssertEqual(OCRTextFormatter.convertChineseSymbolsToEnglish("plain ASCII, 123!"), "plain ASCII, 123!")
+    }
+
+    func testContainsChinese() {
+        XCTAssertTrue(OCRTextFormatter.containsChinese("Hello 世界"))
+        XCTAssertFalse(OCRTextFormatter.containsChinese("Hello World 123!"))
+        XCTAssertFalse(OCRTextFormatter.containsChinese(""))
+    }
+
+    func testRecognitionLanguagesBuildsPriorityList() {
+        XCTAssertNil(OCRTextFormatter.recognitionLanguages(primaryLanguage: nil))
+        XCTAssertNil(OCRTextFormatter.recognitionLanguages(primaryLanguage: ""))
+        XCTAssertNil(OCRTextFormatter.recognitionLanguages(primaryLanguage: "auto"))
+        XCTAssertEqual(OCRTextFormatter.recognitionLanguages(primaryLanguage: "zh-Hans"), ["zh-Hans", "en-US"])
+        XCTAssertEqual(OCRTextFormatter.recognitionLanguages(primaryLanguage: "ja-JP"), ["ja-JP", "en-US"])
+        XCTAssertEqual(OCRTextFormatter.recognitionLanguages(primaryLanguage: "en-US"), ["en-US"])
+    }
+
+    func testJoinFormatsLineBreaksAndSymbols() {
+        let regions = [
+            TextRegion(text: "第一行，内容。", boundingBox: .zero, confidence: 1),
+            TextRegion(text: "第二行！", boundingBox: .zero, confidence: 1),
+        ]
+        XCTAssertEqual(
+            OCRTextFormatter.join(regions, keepLineBreaks: true, convertChineseSymbols: false),
+            "第一行，内容。\n第二行！"
+        )
+        XCTAssertEqual(
+            OCRTextFormatter.join(regions, keepLineBreaks: false, convertChineseSymbols: true),
+            "第一行,内容. 第二行!"
+        )
+        XCTAssertEqual(
+            OCRTextFormatter.join(regions, keepLineBreaks: true, convertChineseSymbols: true, removeSpaces: true),
+            "第一行,内容.\n第二行!"
+        )
+        XCTAssertEqual(
+            OCRTextFormatter.removeSpaces("你 好\t世　界\n第 二 行"),
+            "你好世界\n第二行"
+        )
+    }
 }
 
 /// Minimal lock box so the injected runners can record call arguments from

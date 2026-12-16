@@ -30,15 +30,26 @@ public enum TextRecognizer {
         image: CGImage,
         languages: [String]? = nil,
         level: RecognitionLevel = .accurate,
-        detectURLs: Bool = true
+        detectURLs: Bool = true,
+        minimumTextHeight: Float? = nil
     ) async throws -> [TextRegion] {
         try await recognize(
             image: image,
             languages: languages,
             level: level,
             detectURLs: detectURLs,
-            allowsFastFallback: { fastSupports(Locale.preferredLanguages, fastLanguages: fastLanguages()) },
-            run: recognizeWithVision
+            allowsFastFallback: {
+                fastSupports(languages ?? Locale.preferredLanguages, fastLanguages: fastLanguages())
+            },
+            run: { image, languages, level, detectURLs in
+                try await recognizeWithVision(
+                    image: image,
+                    languages: languages,
+                    level: level,
+                    detectURLs: detectURLs,
+                    minimumTextHeight: minimumTextHeight
+                )
+            }
         )
     }
 
@@ -89,7 +100,8 @@ public enum TextRecognizer {
         image: CGImage,
         languages: [String]?,
         level: RecognitionLevel,
-        detectURLs: Bool
+        detectURLs: Bool,
+        minimumTextHeight: Float? = nil
     ) async throws -> [TextRegion] {
         let imageWidth = CGFloat(image.width)
         let imageHeight = CGFloat(image.height)
@@ -155,6 +167,9 @@ public enum TextRecognizer {
                 ? .fast : .accurate
             if let languages {
                 request.recognitionLanguages = languages
+            }
+            if let minimumTextHeight {
+                request.minimumTextHeight = minimumTextHeight
             }
             request.automaticallyDetectsLanguage = languages == nil
             request.usesLanguageCorrection = true

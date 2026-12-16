@@ -90,6 +90,23 @@ final class OCRProcessFallbackTests: XCTestCase {
         XCTAssertTrue(regions.isEmpty)
     }
 
+    func testEngineFailureForwardsExplicitLanguagesToHelper() async throws {
+        let regions = try await OCRProcessFallback.recognize(
+            image: makeImage(),
+            languages: ["zh-Hans", "en-US"],
+            level: .accurate,
+            detectURLs: false,
+            run: { _, _, _, _ in throw Self.engineError },
+            retry: { _, languages, level, detectURLs in
+                XCTAssertEqual(languages, ["zh-Hans", "en-US"])
+                XCTAssertEqual(level, .accurate)
+                XCTAssertFalse(detectURLs)
+                return [TextRegion(text: "你好", boundingBox: .zero, confidence: 1)]
+            }
+        )
+        XCTAssertEqual(regions.map(\.text), ["你好"])
+    }
+
     private func makeImage() throws -> CGImage {
         let context = try XCTUnwrap(CGContext(
             data: nil, width: 8, height: 8, bitsPerComponent: 8, bytesPerRow: 0,

@@ -2,6 +2,8 @@
 import SwiftUI
 import AppKit
 import CaptureKit
+import OCRKit
+import PluginKit
 import SharedKit
 import ShareKit
 
@@ -17,9 +19,18 @@ struct QuickAccessView: View {
     let targetLanguageDisplay: String?  // e.g. "Simplified Chinese"
     let shareCoordinator: ShareCoordinator?
     let autoUpload: Bool
+    var enabledPlugins: [InstalledPlugin] = []
+    var enabledWorkflows: [CaptureWorkflow] = []
     /// Called with the public URL string when a cloud upload succeeds.
     /// Use this to persist the URL to the history entry.
     let onUploadSucceeded: ((String) -> Void)?
+    var onRunPlugin: ((InstalledPlugin) -> Void)? = nil
+    var onRunWorkflow: ((CaptureWorkflow) -> Void)? = nil
+    var onCopyFilePath: (() -> Void)? = nil
+    var onSmartRedact: (() -> Void)? = nil
+    var onAI: (() -> Void)? = nil
+    var onRetake: (() -> Void)? = nil
+    var onLockChanged: ((Bool) -> Void)? = nil
     let onCopy: () -> Void
     let onSave: () -> Void
     let onSaveAs: () -> Void
@@ -33,7 +44,10 @@ struct QuickAccessView: View {
     let onHoverChanged: (Bool) -> Void
     let onClose: () -> Void
 
+    @Environment(\.locale) private var locale
     @State private var isHovering = false
+    @State private var isOverlayLocked = false
+    @State private var justCopied = false
     @State private var hoveredAction: HoverAction?
     @State private var visualState: PanelUploadState = .idle
     @State private var uploadAttemptGate = UploadAttemptGate()
@@ -44,6 +58,8 @@ struct QuickAccessView: View {
     @State private var dragPreparationTask: Task<Void, Never>?
     @State private var dragError: QuickAccessDragFileStoreError?
     @State private var didDropDragFile = false
+    @State private var detectedBarcodes: [DetectedBarcode] = []
+    @State private var copiedBarcode = false
     @FocusState private var isFocused: Bool
 
     private typealias DragPreparationResult = Result<URL, QuickAccessDragFileStoreError>
@@ -56,7 +72,7 @@ struct QuickAccessView: View {
     }
 
     private enum HoverAction: Hashable {
-        case copy, save, drag, annotate, ocr, translate, pin, upload, linkCopied, overflow
+        case copy, save, drag, annotate, ocr, translate, pin, upload, linkCopied, plugin, overflow
     }
 
     private var isRevealed: Bool { isHovering || isFocused }
@@ -83,15 +99,7 @@ struct QuickAccessView: View {
         }
         .padding(8)
         .background(hiddenEscapeButton)
-        .background(
-            .ultraThinMaterial,
-            in: RoundedRectangle(cornerRadius: Self.panelCornerRadius, style: .continuous)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: Self.panelCornerRadius, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: Self.panelCornerRadius, style: .continuous)
-                .stroke(panelStroke, lineWidth: 0.5)
-        )
+        .liquidGlassCard(cornerRadius: Self.panelCornerRadius)
         .shadow(color: .black.opacity(0.24), radius: 18, y: 8)
         .shadow(color: .black.opacity(0.12), radius: 3, y: 1)
         .offset(y: isRevealed ? -2 : 0)
@@ -103,6 +111,12 @@ struct QuickAccessView: View {
         .onAppear {
             prepareDragFileIfNeeded()
             startAutoUploadIfNeeded()
+            Task {
+                let codes = await BarcodeDetector.detect(in: captureImage)
+                if !codes.isEmpty {
+                    detectedBarcodes = codes
+                }
+            }
         }
         .onDisappear { cleanupPreparedDragFile() }
         .focusable()
@@ -144,19 +158,87 @@ struct QuickAccessView: View {
                 .accessibilityLabel(Text("Screenshot preview"))
                 .accessibilityHint(Text("Double-click to enlarge preview"))
 
-            if isRevealed {
-                Button(action: onClose) {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(.primary.opacity(0.78))
-                        .frame(width: 24, height: 24)
-                        .background(.regularMaterial, in: Circle())
-                        .overlay(Circle().stroke(Color.primary.opacity(0.10), lineWidth: 0.5))
+            if isRevealed || isOverlayLocked {
+                HStack(spacing: 5) {
+                    Button {
+                        isOverlayLocked.toggle()
+                        onLockChanged?(isOverlayLocked)
+                    } label: {
+                        Image(systemName: isOverlayLocked ? "lock.fill" : "lock.open")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(isOverlayLocked ? Color.white : .primary.opacity(0.78))
+                            .frame(width: 24, height: 24)
+                            .liquidGlassCircle(
+                                tint: isOverlayLocked ? DesignTokens.primary.opacity(0.75) : nil,
+                                interactive: true
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .help(isOverlayLocked ? "Unlock auto-hide" : "Keep Quick Access open")
+
+                    Button(action: onClose) {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(.primary.opacity(0.78))
+                            .frame(width: 24, height: 24)
+                            .liquidGlassCircle(interactive: true)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Close")
                 }
-                .buttonStyle(.plain)
                 .padding(7)
                 .transition(.opacity)
-                .help("Close")
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if let barcode = detectedBarcodes.first {
+                HStack(spacing: 6) {
+                    Image(systemName: "qrcode.viewfinder")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(DesignTokens.primaryHover)
+                    Text(barcode.payload)
+                        .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                        .foregroundStyle(.white.opacity(0.95))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Spacer(minLength: 2)
+                    Button {
+                        let pb = NSPasteboard.general
+                        pb.clearContents()
+                        pb.setString(barcode.payload, forType: .string)
+                        copiedBarcode = true
+                        Task {
+                            try? await Task.sleep(for: .seconds(1.2))
+                            copiedBarcode = false
+                        }
+                    } label: {
+                        Image(systemName: copiedBarcode ? "checkmark" : "doc.on.doc")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(copiedBarcode ? DesignTokens.success : .white.opacity(0.9))
+                    }
+                    .buttonStyle(.plain)
+                    .help("Copy QR Code")
+
+                    if let url = barcode.url {
+                        Button {
+                            NSWorkspace.shared.open(url)
+                        } label: {
+                            Image(systemName: "arrow.up.right.square")
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .foregroundStyle(DesignTokens.primaryHover)
+                        }
+                        .buttonStyle(.plain)
+                        .help("Open Link")
+                    }
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 5)
+                .background(Color(hex: 0x111318, alpha: 0.88), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .stroke(DesignTokens.primary.opacity(0.5), lineWidth: 0.75)
+                )
+                .padding(6)
             }
         }
     }
@@ -207,6 +289,9 @@ struct QuickAccessView: View {
                 visibleTool(action)
             }
             toolDivider
+            if !enabledPlugins.isEmpty {
+                pluginTool
+            }
             overflowMenu
         }
         .accessibilityElement(children: .contain)
@@ -235,7 +320,16 @@ struct QuickAccessView: View {
         case .drag:
             dragTool
         case .copy:
-            toolButton(.copy, icon: "doc.on.doc", action: onCopy)
+            toolButton(.copy, icon: justCopied ? "checkmark" : "doc.on.doc") {
+                withAnimation(DesignTokens.Motion.press) {
+                    justCopied = true
+                }
+                onCopy()
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(900))
+                    justCopied = false
+                }
+            }
         case .save:
             toolButton(.save, icon: "square.and.arrow.down", isPrimary: true) {
                 NSEvent.modifierFlags.contains(.option) ? onSaveAs() : onSave()
@@ -253,14 +347,83 @@ struct QuickAccessView: View {
         }
     }
 
+    @ViewBuilder
+    private var pluginTool: some View {
+        if enabledPlugins.count == 1, let plugin = enabledPlugins.first {
+            let pluginName = plugin.manifest.localizedName(for: locale)
+            Button {
+                onRunPlugin?(plugin)
+            } label: {
+                toolFace(.plugin, icon: plugin.manifest.effectiveIcon, isPrimary: false)
+            }
+            .buttonStyle(.plain)
+            .onHover { hoveredAction = $0 ? .plugin : nil }
+            .help(pluginName)
+            .accessibilityLabel(Text(pluginName))
+        } else {
+            Menu {
+                ForEach(enabledPlugins) { plugin in
+                    Button {
+                        onRunPlugin?(plugin)
+                    } label: {
+                        Label(plugin.manifest.localizedName(for: locale), systemImage: plugin.manifest.effectiveIcon)
+                    }
+                }
+            } label: {
+                toolFace(.plugin, icon: "puzzlepiece.extension", isPrimary: false)
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .onHover { hoveredAction = $0 ? .plugin : nil }
+            .help("Send to Plugin")
+            .accessibilityLabel(Text("Send to Plugin"))
+        }
+    }
+
     private var overflowMenu: some View {
         Menu {
+            if let onAI {
+                Button(action: onAI) {
+                    Label("AI Assistant (A)", systemImage: "sparkles")
+                }
+            }
+            if let onSmartRedact {
+                Button(action: onSmartRedact) {
+                    Label("Smart Privacy Redact (B)", systemImage: "shield.lefthalf.filled")
+                }
+            }
+            if !enabledWorkflows.isEmpty, let onRunWorkflow {
+                Menu {
+                    ForEach(enabledWorkflows) { workflow in
+                        Button {
+                            onRunWorkflow(workflow)
+                        } label: {
+                            Label(workflow.name, systemImage: workflow.icon)
+                        }
+                    }
+                } label: {
+                    Label("Run Workflow", systemImage: "flowchart.fill")
+                }
+            }
+            Divider()
             Button(action: onSaveAs) {
                 Label("Save As…", systemImage: "square.and.arrow.down.on.square")
             }
             .keyboardShortcut("s", modifiers: [.command, .shift])
+            if let onCopyFilePath {
+                Button(action: onCopyFilePath) {
+                    Label("Copy File Path", systemImage: "link")
+                }
+            }
             ForEach(QuickAccessActionLayout.overflowActions, id: \.rawValue) { action in
                 overflowTool(action)
+            }
+            if let onRetake {
+                Divider()
+                Button(action: onRetake) {
+                    Label("Retake Screenshot", systemImage: "camera.viewfinder")
+                }
             }
         } label: {
             toolFace(.overflow, icon: "ellipsis", isPrimary: false)
@@ -554,13 +717,14 @@ struct QuickAccessView: View {
 
     private func toolForeground(_ kind: HoverAction, isPrimary: Bool) -> Color {
         if isPrimary { return .white }
-        if kind == .linkCopied { return .green }
+        if kind == .copy && justCopied { return DesignTokens.success }
+        if kind == .linkCopied { return DesignTokens.success }
         return Color.primary.opacity(hoveredAction == kind ? 0.96 : 0.78)
     }
 
     private func toolBackground(_ kind: HoverAction, isPrimary: Bool) -> Color {
         if isPrimary {
-            return Color.accentColor.opacity(hoveredAction == kind ? 0.92 : 0.78)
+            return (hoveredAction == kind ? DesignTokens.primaryHover : DesignTokens.primary)
         }
         return hoveredAction == kind ? Color.primary.opacity(0.12) : Color.clear
     }
@@ -574,7 +738,7 @@ struct QuickAccessView: View {
         case .ocr:       return ("o", [.command, .shift])
         case .translate: return ("t", [.command, .shift])
         case .pin:       return ("p", [.command])
-        case .upload, .linkCopied, .overflow: return nil
+        case .upload, .linkCopied, .plugin, .overflow: return nil
         }
     }
 
@@ -607,6 +771,7 @@ struct QuickAccessView: View {
         case .pin: return String(localized: "Pin")
         case .upload: return String(localized: "Upload to Cloud")
         case .linkCopied: return String(localized: "Link Copied!")
+        case .plugin: return String(localized: "Send to Plugin")
         case .overflow: return String(localized: "More actions")
         }
     }
@@ -622,6 +787,7 @@ struct QuickAccessView: View {
         case .pin: return String(localized: "Pin to screen")
         case .upload: return String(localized: "Upload screenshot to cloud and copy link")
         case .linkCopied: return String(localized: "Link has been copied to clipboard")
+        case .plugin: return String(localized: "Send screenshot to an installed plugin")
         case .overflow: return String(localized: "Show extract text and translation actions")
         }
     }

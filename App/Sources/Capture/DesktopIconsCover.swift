@@ -1,4 +1,5 @@
 import AppKit
+import SharedKit
 @preconcurrency import ScreenCaptureKit
 
 /// Hides desktop icons by covering them with each screen's wallpaper. The cover
@@ -11,7 +12,14 @@ final class DesktopIconsCover {
     /// Turned on for the length of a recording.
     private var isHiddenForRecording = false
     private var windows: [NSWindow] = []
-    private var observers: [NSObjectProtocol] = []
+    nonisolated(unsafe) private var observers: [NSObjectProtocol] = []
+
+    deinit {
+        observers.forEach {
+            NSWorkspace.shared.notificationCenter.removeObserver($0)
+            NotificationCenter.default.removeObserver($0)
+        }
+    }
 
     var areIconsHidden: Bool { isHiddenManually || isHiddenForRecording }
 
@@ -79,7 +87,8 @@ final class DesktopIconsCover {
     /// Captures the system's own wallpaper window for each screen, which works
     /// for every kind of wallpaper (photos, dynamic, colours, shuffles).
     private static func wallpaperImages(for screens: [NSScreen]) async -> [CGImage?] {
-        guard let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true) else {
+        guard PermissionManager.hasScreenRecordingAccess(),
+              let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true) else {
             return screens.map { _ in nil }
         }
         // The wallpaper window belongs to the Dock (WindowManager on newer macOS)

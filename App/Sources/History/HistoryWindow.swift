@@ -23,34 +23,27 @@ final class HistoryWindow {
         }
 
         let window = HistoryNSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 760, height: 560),
-            styleMask: [.titled, .closable, .resizable, .miniaturizable],
+            contentRect: NSRect(x: 0, y: 0, width: 1060, height: 680),
+            styleMask: [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
         window.identifier = DockPresenceController.windowIdentifier
         window.title = String(localized: "Screenshot History")
-        window.minSize = NSSize(width: 480, height: 400)
+        window.titlebarAppearsTransparent = true
+        window.backgroundColor = DesignTokens.appBackgroundNS
+        window.minSize = NSSize(width: 760, height: 480)
         window.isReleasedWhenClosed = false
         window.center()
 
-        let visualEffect = NSVisualEffectView()
-        visualEffect.blendingMode = .behindWindow
-        visualEffect.material = .sidebar
-        visualEffect.state = .active
-        window.contentView = visualEffect
-
-        let hostingView = NSHostingView(rootView: HistoryView(coordinator: coordinator) { [weak window] urls in
-            window?.toggleQuickLook(for: urls)
-        })
-        hostingView.translatesAutoresizingMaskIntoConstraints = false
-        visualEffect.addSubview(hostingView)
-        NSLayoutConstraint.activate([
-            hostingView.topAnchor.constraint(equalTo: visualEffect.topAnchor),
-            hostingView.bottomAnchor.constraint(equalTo: visualEffect.bottomAnchor),
-            hostingView.leadingAnchor.constraint(equalTo: visualEffect.leadingAnchor),
-            hostingView.trailingAnchor.constraint(equalTo: visualEffect.trailingAnchor),
-        ])
+        let hostingView = NSHostingView(
+            rootView: HistoryView(coordinator: coordinator) { [weak window] urls in
+                window?.toggleQuickLook(for: urls)
+            }
+            .tint(DesignTokens.primary)
+            .environment(\.locale, coordinator.settings.appLanguage.locale)
+        )
+        window.contentView = hostingView
 
         self.window = window
         window.makeKeyAndOrderFront(nil)
