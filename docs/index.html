@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -9,12 +9,13 @@
       document.querySelector('meta[name="color-scheme"]').content = localStorage.getItem("color-scheme") ?? "light dark";
     } catch (_) {}
   </script>
-  <title>Kael Shot v1.0 — 原生 macOS 智能截图、本地隐私打码 × AI 视觉助手与工作流工作台</title>
-  <meta name="description" content="Kael Shot 是一款开源原生 macOS（Swift 6）智能截图效率工作台：All-in-One 双工具栏与原位标注、Quick Access 单键浮层、本地 Vision 二维码/OCR/一键隐私打码、OpenAI 兼容 & Ollama 多模态 AI 截图助手、SQLite FTS5 全文搜图历史库、链式工作流与 PluginKit / Orca 插件生态。">
-  <meta property="og:title" content="Kael Shot v1.0 — 原生 macOS 智能截图 × 本地隐私打码 × AI 视觉助手">
-  <meta property="og:description" content="14 个纯 Swift 6 原生模块 · 本地一键隐私打码 · OpenAI 兼容 / Ollama 多模态 AI 问答 · SQLite FTS5 全文搜图 · 二维码 / OCR / 翻译 · 链式自动化工作流与 Orca 插件生态">
-  <meta property="og:image" content="https://kaelzhang321.github.io/kaelShot/screenshots/hero-banner.png">
+  <title>Kael Shot v1.0 — Native macOS Smart Screenshot, Local Privacy Redaction &amp; AI Vision Workstation</title>
+  <meta name="description" content="Kael Shot is an open-source, local-first macOS (Swift 6) capture workstation: All-in-One dual toolbars &amp; in-place annotation, Quick Access single-key overlay, on-device Vision QR/OCR/privacy redaction, OpenAI-compatible &amp; Ollama multimodal AI assistant, SQLite FTS5 full-text search, chained workflows, and PluginKit / Orca plugins.">
+  <meta property="og:title" content="Kael Shot v1.0 — Native macOS Smart Screenshot × Privacy Redaction × AI Vision">
+  <meta property="og:description" content="14 pure Swift 6 modules · On-device 1-click privacy redaction · OpenAI-compatible &amp; Ollama multimodal AI · SQLite FTS5 full-text search · QR / OCR / translation · Chained workflows &amp; Orca plugins">
+  <meta property="og:image" content="https://kaelzhang321.github.io/kaelShot/screenshots/en/hero-banner.png">
   <meta property="og:type" content="website">
+  <link rel="canonical" href="https://kaelzhang321.github.io/kaelShot/">
   <link rel="icon" type="image/png" href="assets/logo.png">
   <style>
     :root {
@@ -31,23 +32,24 @@
       --bg: light-dark(#F7F8FA, #111318);
       --elevated: light-dark(#F0F2F5, #17191F);
       --card: light-dark(#FFFFFF, #1C1F27);
+      --card-hover: light-dark(#FFFFFF, #212530);
       --inner: light-dark(#EEF0F5, #242833);
       --border: light-dark(#E2E5EB, #343946);
+      --border-strong: light-dark(#CBD2DE, #444B5C);
       --nav-bg: light-dark(rgba(247, 248, 250, 0.86), rgba(17, 19, 24, 0.84));
-      --text-1: light-dark(#20232B, #F3F4F6);
-      --text-2: light-dark(#525B6B, #A1A7B5);
-      --text-3: light-dark(#768092, #7A8294);
-      --accent: light-dark(#6366F1, #818CF8);
-      --accent-solid: #6366F1;
+      --text-1: light-dark(#181B22, #F3F4F6);
+      --text-2: light-dark(#4B5565, #A1A7B5);
+      --text-3: light-dark(#6C7587, #7E8799);
+      --accent: light-dark(#5850EC, #818CF8);
       --accent-soft: light-dark(rgba(99, 102, 241, 0.10), rgba(129, 140, 248, 0.16));
       --accent-border: light-dark(rgba(99, 102, 241, 0.30), rgba(129, 140, 248, 0.42));
       --info: light-dark(#0284C7, #38BDF8);
       --synced: light-dark(#15803D, #22C55E);
-      --warn: light-dark(#B45309, #F59E0B);
       --danger: light-dark(#DC2626, #F87171);
-      --shadow: light-dark(0 14px 34px rgba(15, 23, 42, 0.07), 0 18px 46px rgba(0, 0, 0, 0.48));
-      --glow-a: light-dark(rgba(99, 102, 241, 0.10), rgba(99, 102, 241, 0.20));
-      --glow-b: light-dark(rgba(56, 189, 248, 0.08), rgba(56, 189, 248, 0.12));
+      --shadow: light-dark(0 12px 30px rgba(15, 23, 42, 0.06), 0 18px 46px rgba(0, 0, 0, 0.46));
+      --shadow-hover: light-dark(0 18px 40px rgba(15, 23, 42, 0.10), 0 24px 56px rgba(0, 0, 0, 0.58));
+      --glow-a: light-dark(rgba(99, 102, 241, 0.11), rgba(99, 102, 241, 0.21));
+      --glow-b: light-dark(rgba(56, 189, 248, 0.09), rgba(56, 189, 248, 0.12));
       --radius-lg: 20px;
       --radius-md: 14px;
       --max-w: 1180px;
@@ -55,9 +57,12 @@
 
     *, *::before, *::after { box-sizing: border-box; }
     html { scroll-behavior: smooth; }
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+    }
     body {
       margin: 0;
-      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", system-ui, sans-serif;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", system-ui, sans-serif;
       background:
         radial-gradient(circle at 12% 0%, var(--glow-a), transparent 42%),
         radial-gradient(circle at 88% 12%, var(--glow-b), transparent 38%),
@@ -73,6 +78,32 @@
     code, pre {
       font-family: "SF Mono", ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
     }
+    p code, li code, td code {
+      font-size: 0.88em;
+      padding: 1px 5px;
+      border-radius: 6px;
+      background: var(--inner);
+      border: 1px solid var(--border);
+    }
+
+    :focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    .skip-link {
+      position: absolute;
+      inset-block-start: -100px;
+      inset-inline-start: 16px;
+      z-index: 100;
+      padding: 10px 16px;
+      border-radius: 10px;
+      background: var(--accent);
+      color: #fff;
+      font-weight: 700;
+      font-size: 14px;
+    }
+    .skip-link:focus { inset-block-start: 12px; }
 
     .container {
       width: min(var(--max-w), calc(100% - 32px));
@@ -91,6 +122,15 @@
       border: 0;
     }
 
+    .svg-icon {
+      width: 18px;
+      height: 18px;
+      flex: none;
+      display: block;
+    }
+    .svg-icon-sm { width: 15px; height: 15px; }
+    .svg-icon-lg { width: 21px; height: 21px; }
+
     /* Non-color icon branching for 2-state theme toggle synced with <meta name="color-scheme"> */
     .theme-icon-to-light { display: none; }
     .theme-icon-to-dark { display: inline-flex; }
@@ -108,6 +148,7 @@
       z-index: 40;
       background: var(--nav-bg);
       backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
       border-bottom: 1px solid var(--border);
     }
     .nav-inner {
@@ -115,7 +156,7 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 16px;
+      gap: 12px;
     }
     .brand {
       display: inline-flex;
@@ -124,13 +165,15 @@
       font-weight: 800;
       font-size: 17px;
       letter-spacing: -0.02em;
+      white-space: nowrap;
+      border-radius: 10px;
     }
     .brand-logo {
       width: 34px;
       height: 34px;
       border-radius: 9px;
       object-fit: cover;
-      box-shadow: 0 6px 18px rgba(99, 102, 241, 0.30);
+      box-shadow: 0 6px 18px rgba(99, 102, 241, 0.28);
     }
     .brand-ver {
       font-size: 11px;
@@ -149,15 +192,52 @@
       font-weight: 600;
       color: var(--text-2);
     }
+    .nav-links a {
+      padding: 4px 2px;
+      border-radius: 6px;
+      transition: color 0.15s;
+    }
     .nav-links a:hover { color: var(--text-1); }
     .nav-actions {
       display: flex;
       align-items: center;
-      gap: 10px;
+      gap: 8px;
     }
+
+    /* Segmented EN / 中文 Language Switcher */
+    .lang-switch {
+      display: inline-flex;
+      align-items: center;
+      padding: 3px;
+      border-radius: 11px;
+      border: 1px solid var(--border);
+      background: var(--elevated);
+      gap: 2px;
+    }
+    .lang-btn {
+      border: 0;
+      background: transparent;
+      color: var(--text-2);
+      font: inherit;
+      font-size: 12px;
+      font-weight: 700;
+      padding: 5px 9px;
+      min-block-size: 30px;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: background 0.15s, color 0.15s, box-shadow 0.15s;
+      white-space: nowrap;
+    }
+    .lang-btn:hover { color: var(--text-1); }
+    .lang-btn[aria-pressed="true"] {
+      background: var(--card);
+      color: var(--text-1);
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.14);
+    }
+
     .icon-btn {
-      width: 38px;
-      height: 38px;
+      min-inline-size: 38px;
+      min-block-size: 38px;
       border-radius: 11px;
       border: 1px solid var(--border);
       background: var(--card);
@@ -166,23 +246,23 @@
       align-items: center;
       justify-content: center;
       cursor: pointer;
-      font-size: 16px;
-      transition: border-color 0.2s, transform 0.15s;
+      transition: border-color 0.18s, transform 0.14s, background 0.18s;
     }
-    .icon-btn:hover { border-color: var(--accent); transform: translateY(-1px); }
+    .icon-btn:hover { border-color: var(--accent); transform: translateY(-1px); background: var(--card-hover); }
 
     .btn {
       display: inline-flex;
       align-items: center;
       justify-content: center;
       gap: 8px;
-      padding: 10px 18px;
+      padding: 11px 18px;
       border-radius: 12px;
       font-size: 14px;
       font-weight: 700;
       border: 1px solid transparent;
       cursor: pointer;
-      transition: transform 0.16s, box-shadow 0.2s, border-color 0.2s;
+      white-space: nowrap;
+      transition: transform 0.15s, box-shadow 0.18s, border-color 0.18s, background 0.18s;
     }
     .btn-primary {
       background: linear-gradient(135deg, #6366F1, #8B5CF6);
@@ -195,37 +275,46 @@
       color: var(--text-1);
       border-color: var(--border);
     }
-    .btn-secondary:hover { border-color: var(--accent); transform: translateY(-1px); }
-    .btn-sm { padding: 8px 14px; font-size: 13px; border-radius: 10px; }
+    .btn-secondary:hover { border-color: var(--accent); transform: translateY(-1px); background: var(--card-hover); }
+    .btn-sm { padding: 8px 13px; font-size: 13px; border-radius: 10px; min-block-size: 38px; }
 
     /* Hero */
     .hero {
-      padding: 64px 0 40px;
+      padding: 68px 0 42px;
       text-align: center;
     }
     .hero-eyebrow {
       display: inline-flex;
-      flex-wrap: wrap;
       justify-content: center;
       align-items: center;
-      gap: 6px;
+      gap: 8px;
       max-width: 100%;
       padding: 6px 14px;
       border-radius: 999px;
       background: var(--accent-soft);
       border: 1px solid var(--accent-border);
       color: var(--accent);
-      font-size: 12px;
+      font-size: 12.5px;
       font-weight: 700;
-      margin-bottom: 20px;
+      margin-bottom: 22px;
+      text-align: center;
+    }
+    .eyebrow-dot {
+      width: 7px;
+      height: 7px;
+      flex: none;
+      border-radius: 50%;
+      background: var(--synced);
+      box-shadow: 0 0 0 3px light-dark(rgba(21, 128, 61, 0.18), rgba(34, 197, 94, 0.22));
     }
     .hero h1 {
       margin: 0 auto;
-      max-width: 840px;
-      font-size: clamp(32px, 5vw, 56px);
+      max-width: 980px;
+      font-size: clamp(28px, 4.6vw, 52px);
       font-weight: 900;
-      line-height: 1.14;
-      letter-spacing: -0.03em;
+      line-height: 1.12;
+      letter-spacing: -0.032em;
+      text-wrap: balance;
     }
     .hero-gradient {
       background: linear-gradient(135deg, var(--accent) 10%, var(--info) 95%);
@@ -237,6 +326,7 @@
       max-width: 740px;
       font-size: clamp(15px, 1.8vw, 18px);
       color: var(--text-2);
+      text-wrap: pretty;
     }
     .hero-cta {
       margin-top: 28px;
@@ -245,9 +335,20 @@
       justify-content: center;
       gap: 12px;
     }
+    .hero-meta {
+      margin-top: 14px;
+      font-size: 12.5px;
+      color: var(--text-3);
+    }
+    .hero-meta a {
+      color: var(--accent);
+      font-weight: 600;
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
     .metrics-strip {
       margin: 34px auto 0;
-      max-width: 880px;
+      max-width: 900px;
       display: grid;
       grid-template-columns: repeat(4, 1fr);
       gap: 12px;
@@ -256,10 +357,15 @@
       background: var(--card);
       border: 1px solid var(--border);
       border-radius: var(--radius-md);
-      padding: 14px 12px;
+      padding: 15px 14px;
+      transition: border-color 0.2s, transform 0.2s;
+    }
+    .metric-card:hover {
+      border-color: var(--accent-border);
+      transform: translateY(-2px);
     }
     .metric-val {
-      font-size: 22px;
+      font-size: 21px;
       font-weight: 800;
       color: var(--text-1);
       letter-spacing: -0.02em;
@@ -267,22 +373,56 @@
     .metric-label {
       font-size: 12px;
       color: var(--text-3);
-      margin-top: 2px;
+      margin-top: 3px;
+      line-height: 1.4;
     }
     .hero-visual {
+      position: relative;
+      display: block;
+      width: 100%;
+      padding: 0;
       margin-top: 38px;
       border-radius: 24px;
       overflow: hidden;
       border: 1px solid var(--border);
       box-shadow: var(--shadow);
-      background: #0E1016;
+      background: #0B0D12;
+      cursor: zoom-in;
+      transition: transform 0.24s, box-shadow 0.24s, border-color 0.24s;
     }
+    .hero-visual:hover {
+      transform: translateY(-2px);
+      box-shadow: var(--shadow-hover);
+      border-color: var(--accent-border);
+    }
+    .hero-zoom-badge {
+      position: absolute;
+      inset-inline-end: 16px;
+      inset-block-end: 16px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: rgba(17, 19, 24, 0.82);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      color: #F3F4F6;
+      font-size: 12px;
+      font-weight: 600;
+      backdrop-filter: blur(8px);
+      opacity: 0;
+      transition: opacity 0.18s;
+      pointer-events: none;
+    }
+    .hero-visual:hover .hero-zoom-badge,
+    .hero-visual:focus-visible .hero-zoom-badge { opacity: 1; }
 
     /* Sections */
-    section { padding: 64px 0; }
+    section { padding: 66px 0; }
+    section[id] { scroll-margin-top: 76px; }
     .sec-head {
       max-width: 740px;
-      margin: 0 auto 36px;
+      margin: 0 auto 38px;
       text-align: center;
     }
     .sec-tag {
@@ -297,12 +437,14 @@
       margin: 0;
       font-size: clamp(24px, 3.2vw, 36px);
       font-weight: 800;
-      letter-spacing: -0.02em;
+      letter-spacing: -0.022em;
+      text-wrap: balance;
     }
     .sec-head p {
       margin: 10px 0 0;
       color: var(--text-2);
       font-size: 15px;
+      text-wrap: pretty;
     }
 
     /* Bento Features */
@@ -315,35 +457,43 @@
       background: var(--card);
       border: 1px solid var(--border);
       border-radius: var(--radius-lg);
-      padding: 22px;
+      padding: 24px;
       display: flex;
       flex-direction: column;
       gap: 10px;
       box-shadow: var(--shadow);
+      transition: transform 0.2s, border-color 0.2s, box-shadow 0.2s;
+    }
+    .feature-card:hover {
+      transform: translateY(-3px);
+      border-color: var(--accent-border);
+      box-shadow: var(--shadow-hover);
     }
     .feature-icon {
-      width: 42px;
-      height: 42px;
+      width: 44px;
+      height: 44px;
       border-radius: 12px;
       background: var(--accent-soft);
       border: 1px solid var(--accent-border);
+      color: var(--accent);
       display: grid;
       place-items: center;
-      font-size: 20px;
     }
     .feature-card h3 {
-      margin: 2px 0 0;
+      margin: 4px 0 0;
       font-size: 17px;
       font-weight: 800;
+      letter-spacing: -0.01em;
     }
     .feature-card p {
       margin: 0;
       font-size: 14px;
       color: var(--text-2);
+      line-height: 1.62;
     }
     .chip-row {
       margin-top: auto;
-      padding-top: 6px;
+      padding-top: 8px;
       display: flex;
       flex-wrap: wrap;
       gap: 6px;
@@ -372,7 +522,7 @@
       text-align: left;
       box-shadow: var(--shadow);
       cursor: pointer;
-      transition: transform 0.2s, border-color 0.2s;
+      transition: transform 0.2s, border-color 0.2s, box-shadow 0.2s;
       width: 100%;
       color: inherit;
       font: inherit;
@@ -380,6 +530,7 @@
     .shot-card:hover {
       transform: translateY(-4px);
       border-color: var(--accent);
+      box-shadow: var(--shadow-hover);
     }
     .shot-frame {
       border-radius: 13px;
@@ -393,7 +544,9 @@
       width: 100%;
       height: 100%;
       object-fit: cover;
+      transition: transform 0.28s ease-out;
     }
+    .shot-card:hover .shot-frame img { transform: scale(1.02); }
     .shot-title {
       font-size: 15px;
       font-weight: 800;
@@ -402,6 +555,7 @@
     .shot-desc {
       font-size: 13px;
       color: var(--text-2);
+      line-height: 1.5;
     }
 
     /* Architecture Layer Diagram */
@@ -430,15 +584,17 @@
     }
     .arch-nodes {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
       gap: 10px;
     }
     .arch-node {
       background: var(--card);
       border: 1px solid var(--border);
       border-radius: 11px;
-      padding: 11px 13px;
+      padding: 12px 14px;
+      transition: border-color 0.18s;
     }
+    .arch-node:hover { border-color: var(--accent-border); }
     .arch-node strong {
       display: block;
       font-size: 13px;
@@ -447,6 +603,8 @@
     .arch-node span {
       font-size: 12px;
       color: var(--text-2);
+      line-height: 1.48;
+      display: block;
     }
 
     /* Engineering Table */
@@ -465,8 +623,9 @@
     }
     th, td {
       text-align: left;
-      padding: 14px 18px;
+      padding: 15px 18px;
       border-bottom: 1px solid var(--border);
+      vertical-align: middle;
     }
     th {
       font-size: 12px;
@@ -478,15 +637,16 @@
     tr:last-child td { border-bottom: none; }
     .badge-ok {
       display: inline-block;
-      padding: 3px 9px;
+      padding: 4px 10px;
       border-radius: 8px;
       font-size: 12px;
       font-weight: 700;
       background: light-dark(rgba(21, 128, 61, 0.12), rgba(34, 197, 94, 0.16));
       color: var(--synced);
+      white-space: nowrap;
     }
 
-    /* Quickstart Code & Setup */
+    /* Quickstart Code & Copy Button (copy-button modern pattern) */
     .split-grid {
       display: grid;
       grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
@@ -496,29 +656,116 @@
       background: var(--card);
       border: 1px solid var(--border);
       border-radius: var(--radius-lg);
-      padding: 22px;
+      padding: 24px;
       box-shadow: var(--shadow);
       min-width: 0;
     }
-    .code-panel h3 { margin: 0 0 10px; font-size: 17px; }
-    pre {
-      margin: 12px 0 0;
+    .code-panel h3 {
+      margin: 0 0 10px;
+      font-size: 17px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .copyable {
+      display: flex;
+      align-items: start;
+      gap: 8px;
+      margin-top: 12px;
+    }
+    .copyable pre {
+      flex: 1;
+      min-width: 0;
+      margin: 0;
       padding: 14px 16px;
+      padding-inline-end: 54px;
       border-radius: 12px;
       background: #0D1017;
       color: #E2E8F0;
       border: 1px solid #2A3040;
       overflow-x: auto;
-      font-size: 13px;
+      font-size: 12.8px;
       line-height: 1.65;
     }
+    .copyable-inline pre {
+      padding: 10px 14px;
+      padding-inline-end: 48px;
+      font-size: 12.2px;
+    }
+    .copyable .copy {
+      position: relative;
+      flex: none;
+      order: 1;
+    }
+    .copy-button {
+      min-inline-size: 32px;
+      min-block-size: 32px;
+      padding: 6px;
+      border-radius: 8px;
+      border: 1px solid #384054;
+      background: rgba(24, 28, 38, 0.94);
+      color: #CBD5E1;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: border-color 0.15s, color 0.15s, background 0.15s, opacity 0.15s;
+    }
+    .copy-button:hover { border-color: #818CF8; color: #fff; background: #232838; }
+    .copy-button[data-copied] { border-color: #22C55E; color: #4ADE80; }
+    .copy-button[data-failed] { border-color: #F87171; color: #FCA5A5; }
+    .copy-button .icon-check,
+    .copy-button .icon-fail { display: none; }
+    .copy-button[data-copied] .icon-copy { display: none; }
+    .copy-button[data-copied] .icon-check { display: block; }
+    .copy-button[data-failed] .icon-copy { display: none; }
+    .copy-button[data-failed] .icon-fail { display: block; }
+
+    /* Live region bubble OUTSIDE button, shown/hidden via opacity only */
+    .copy-tip {
+      position: absolute;
+      inset-inline-end: calc(100% + 8px);
+      inset-block-start: 50%;
+      transform: translateY(-50%);
+      padding: 4px 8px;
+      border-radius: 6px;
+      background: #1E2433;
+      border: 1px solid #3E465C;
+      color: #F3F4F6;
+      font-size: 11px;
+      font-weight: 700;
+      white-space: nowrap;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.15s ease-out;
+    }
+    .copy-button[data-copied] + .copy-tip { opacity: 1; border-color: rgba(34, 197, 94, 0.55); color: #86EFAC; }
+    .copy-button[data-failed] + .copy-tip { opacity: 1; border-color: rgba(248, 113, 113, 0.55); color: #FCA5A5; }
+
+    @media (hover: hover) {
+      .copyable { display: block; position: relative; }
+      .copyable .copy { position: absolute; inset-block-start: 8px; inset-inline-end: 8px; }
+      .copyable .copy-button { opacity: 0.25; }
+      .copyable:hover .copy-button,
+      .copyable:focus-within .copy-button,
+      .copyable .copy-button:focus-visible,
+      .copyable .copy-button[data-copied],
+      .copyable .copy-button[data-failed] { opacity: 1; }
+    }
+
     .step-list {
       margin: 12px 0 0;
       padding-left: 18px;
       color: var(--text-2);
       font-size: 14px;
       display: grid;
-      gap: 10px;
+      gap: 12px;
+    }
+    .step-list a {
+      color: var(--accent);
+      font-weight: 600;
+      text-decoration: underline;
+      text-underline-offset: 3px;
     }
 
     /* Native Light-Dismiss Lightbox Dialog */
@@ -528,13 +775,14 @@
       background: var(--card);
       color: var(--text-1);
       padding: 18px;
-      max-width: min(92vw, 960px);
+      max-width: min(94vw, 1020px);
       width: 100%;
       box-shadow: 0 28px 80px rgba(0, 0, 0, 0.68);
     }
     dialog#shotDialog::backdrop {
-      background: rgba(5, 7, 12, 0.74);
+      background: rgba(5, 7, 12, 0.76);
       backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px);
     }
     .dialog-head {
       display: flex;
@@ -543,7 +791,35 @@
       gap: 12px;
       margin-bottom: 12px;
     }
-    .dialog-head h3 { margin: 0; font-size: 16px; }
+    .dialog-title-group {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+    .dialog-head h3 {
+      margin: 0;
+      font-size: 16px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .dialog-counter {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--text-3);
+      background: var(--inner);
+      border: 1px solid var(--border);
+      padding: 2px 8px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+    .dialog-controls {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex: none;
+    }
     .dialog-img-wrap {
       border-radius: 14px;
       overflow: hidden;
@@ -560,9 +836,18 @@
     }
     .dialog-caption {
       margin: 12px 0 0;
-      font-size: 13px;
+      font-size: 13.5px;
       color: var(--text-2);
       text-align: center;
+    }
+
+    /* Sponsor panel accent */
+    .sponsor-panel {
+      text-align: center;
+      padding: 36px 24px;
+      background:
+        radial-gradient(circle at 50% 0%, var(--accent-soft), transparent 68%),
+        var(--card);
     }
 
     /* Footer */
@@ -594,7 +879,7 @@
         @keyframes card-reveal {
           from {
             opacity: 0;
-            transform: translateY(22px) scale(0.98);
+            transform: translateY(20px) scale(0.985);
           }
           to {
             opacity: 1;
@@ -604,26 +889,41 @@
         .reveal {
           animation: card-reveal auto linear backwards;
           animation-timeline: view();
-          animation-range: entry 0% entry 36%;
+          animation-range: entry 0% entry 34%;
         }
       }
     }
 
-    @media (max-width: 960px) {
+    @media (prefers-reduced-motion: reduce) {
+      .feature-card, .shot-card, .shot-frame img, .metric-card, .btn, .icon-btn, .hero-visual {
+        transition: none;
+      }
+    }
+
+    @media (max-width: 1020px) {
       .nav-links { display: none; }
       .bento-grid, .shots-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .split-grid { grid-template-columns: minmax(0, 1fr); }
       .metrics-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     }
     @media (max-width: 640px) {
-      .hero { padding-top: 36px; }
+      .hero { padding-top: 38px; }
+      .brand-ver, .nav-github, .btn-nav-dl .nav-dl-text { display: none; }
       .bento-grid, .shots-grid, .split-grid { grid-template-columns: minmax(0, 1fr); }
       .metric-val { font-size: 18px; }
       .metric-label { font-size: 11px; }
+      .nav-inner { gap: 8px; }
+      .nav-actions { gap: 6px; }
+      .lang-btn { padding: 4px 7px; font-size: 11.5px; }
+      .btn-nav-dl { padding: 0; min-inline-size: 38px; min-block-size: 38px; }
+      .hero-cta .btn { max-width: 100%; white-space: normal; text-align: center; }
+      .dialog-counter { display: none; }
     }
   </style>
 </head>
 <body>
+  <a class="skip-link" href="#top" data-i18n="skip">Skip to content</a>
+
   <header class="navbar">
     <div class="container nav-inner">
       <a class="brand" href="#top">
@@ -631,24 +931,34 @@
         <span>Kael Shot</span>
         <span class="brand-ver">v1.0</span>
       </a>
-      <nav class="nav-links" aria-label="主导航">
-        <a href="#features">核心特性</a>
-        <a href="#screenshots">界面预览</a>
-        <a href="#architecture">模块化架构</a>
-        <a href="#engineering">工程亮点</a>
-        <a href="#quickstart">构建与插件</a>
+      <nav class="nav-links" aria-label="Primary navigation" data-i18n-aria="nav.aria">
+        <a href="#features" data-i18n="nav.features">Features</a>
+        <a href="#screenshots" data-i18n="nav.screenshots">Screenshots</a>
+        <a href="#architecture" data-i18n="nav.architecture">Architecture</a>
+        <a href="#engineering" data-i18n="nav.engineering">Engineering</a>
+        <a href="#quickstart" data-i18n="nav.quickstart">Build &amp; Plugins</a>
       </nav>
       <div class="nav-actions">
-        <button id="themeToggle" class="icon-btn" type="button" title="切换浅色/深色主题">
-          <span class="theme-icon-to-light" aria-hidden="true">☀️</span>
-          <span class="theme-icon-to-dark" aria-hidden="true">🌙</span>
-          <span class="sr-only theme-icon-to-light">切换到浅色主题</span>
-          <span class="sr-only theme-icon-to-dark">切换到深色主题</span>
+        <div class="lang-switch" role="group" aria-label="Language switcher" data-i18n-aria="lang.aria">
+          <button class="lang-btn" type="button" data-set-lang="en" lang="en" aria-pressed="true">EN</button>
+          <button class="lang-btn" type="button" data-set-lang="zh" lang="zh-CN" aria-pressed="false">中文</button>
+        </div>
+        <button id="themeToggle" class="icon-btn" type="button" title="Toggle light or dark theme" data-i18n-title="theme.title">
+          <span class="theme-icon-to-light" aria-hidden="true">
+            <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+          </span>
+          <span class="theme-icon-to-dark" aria-hidden="true">
+            <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+          </span>
+          <span class="sr-only theme-icon-to-light" data-i18n="theme.toLight">Switch to light theme</span>
+          <span class="sr-only theme-icon-to-dark" data-i18n="theme.toDark">Switch to dark theme</span>
         </button>
-        <a class="btn btn-primary btn-sm" href="https://github.com/KaelZhang321/kaelShot/releases/latest/download/Kael-Shot-1.0.0-arm64.dmg">
-          <span>⬇️ 下载 DMG</span>
+        <a class="btn btn-primary btn-sm btn-nav-dl" href="https://github.com/KaelZhang321/kaelShot/releases/latest/download/Kael-Shot-1.0.0-arm64.dmg" aria-label="Download DMG" data-i18n-aria="nav.download">
+          <svg class="svg-icon svg-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
+          <span class="nav-dl-text" data-i18n="nav.download">Download DMG</span>
         </a>
-        <a class="btn btn-secondary btn-sm" href="https://github.com/KaelZhang321/kaelShot" target="_blank" rel="noopener noreferrer">
+        <a class="btn btn-secondary btn-sm nav-github" href="https://github.com/KaelZhang321/kaelShot" target="_blank" rel="noopener noreferrer">
+          <svg class="svg-icon svg-icon-sm" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2.1c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-5.9 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.7 1.7.2 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .3Z"/></svg>
           <span>GitHub</span>
         </a>
       </div>
@@ -659,54 +969,70 @@
     <!-- Hero Section -->
     <section class="hero">
       <div class="container">
-        <div class="hero-eyebrow">🐾 macOS 15.0 – 27+ · Swift 6 · SwiftUI &amp; AppKit · 14 Swift Packages · MIT License</div>
+        <div class="hero-eyebrow">
+          <span class="eyebrow-dot" aria-hidden="true"></span>
+          <span data-i18n="hero.eyebrow">macOS 15.0 – 27+ · Swift 6 · SwiftUI &amp; AppKit · 14 Swift Packages · MIT License</span>
+        </div>
         <h1>
-          不只是截图软件，<br>
-          <span class="hero-gradient">原生 macOS 智能信息处理工作台</span>
+          <span data-i18n="hero.h1a">Not just a screenshot app —</span><br>
+          <span class="hero-gradient" data-i18n="hero.h1b">a native macOS vision workstation.</span>
         </h1>
-        <p class="hero-sub">
-          专为开发者、设计师与知识工作者打造的开源本地优先效率工具：按下快捷键后几秒钟内完成原位标注、本地 Vision 二维码/OCR/一键隐私打码、OpenAI 兼容 &amp; Ollama 多模态 AI 问答、SQLite FTS5 全文搜图，并一键投递到 Markdown、Webhook 或 Orca AI Agent。
+        <p class="hero-sub" data-i18n="hero.sub">
+          An open-source, local-first productivity tool for developers, designers, and knowledge workers. Capture, annotate in place, decode QR/OCR, redact sensitive data on device, ask OpenAI-compatible or Ollama AI models, search via SQLite FTS5, and route to Markdown, Webhooks, or Orca AI Agents in seconds.
         </p>
         <div class="hero-cta">
           <a class="btn btn-primary" href="https://github.com/KaelZhang321/kaelShot/releases/latest/download/Kael-Shot-1.0.0-arm64.dmg">
-            ⬇️ 直接下载 DMG (v1.0.0 · Apple Silicon)
+            <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
+            <span data-i18n="hero.ctaDmg">Download DMG (v1.0.0 · Apple Silicon)</span>
           </a>
           <a class="btn btn-secondary" href="https://github.com/KaelZhang321/kaelShot/releases/latest" target="_blank" rel="noopener noreferrer">
-            📦 Releases 与 SHA-256
+            <span data-i18n="hero.ctaRel">Releases &amp; SHA-256</span>
           </a>
           <a class="btn btn-secondary" href="https://github.com/KaelZhang321/kaelShot" target="_blank" rel="noopener noreferrer">
-            ⭐ GitHub 源码
+            <span data-i18n="hero.ctaSrc">View Source on GitHub</span>
           </a>
         </div>
+        <p class="hero-meta" data-i18n-html="hero.meta">
+          Free &amp; open source · 9.5 MB Apple Silicon DMG · Also available as <a href="https://github.com/KaelZhang321/kaelShot/releases/latest/download/Kael-Shot-1.0.0-arm64.zip">ZIP archive</a>
+        </p>
 
         <div class="metrics-strip">
           <div class="metric-card">
-            <div class="metric-val">14 Packages</div>
-            <div class="metric-label">纯 Swift 6 独立模块化架构</div>
+            <div class="metric-val" data-i18n="m1.val">14 Packages</div>
+            <div class="metric-label" data-i18n="m1.label">Modular pure Swift 6 architecture</div>
           </div>
           <div class="metric-card">
-            <div class="metric-val">100% 本地优先</div>
-            <div class="metric-label">Vision OCR / 二维码 / 隐私打码零上传</div>
+            <div class="metric-val" data-i18n="m2.val">100% Local-First</div>
+            <div class="metric-label" data-i18n="m2.label">Zero-upload OCR, QR &amp; redaction</div>
           </div>
           <div class="metric-card">
-            <div class="metric-val">FTS5 全文搜图</div>
-            <div class="metric-label">按图内文字、网页 URL、摘要与标签秒搜</div>
+            <div class="metric-val" data-i18n="m3.val">FTS5 Search</div>
+            <div class="metric-label" data-i18n="m3.label">Search OCR text, URLs, summaries &amp; tags</div>
           </div>
           <div class="metric-card">
-            <div class="metric-val">94 Test Files</div>
-            <div class="metric-label">覆盖隐私 / AI / FTS5 / 拼接 / 插件</div>
+            <div class="metric-val" data-i18n="m4.val">94 Test Files</div>
+            <div class="metric-label" data-i18n="m4.label">Privacy, AI, FTS5, stitching &amp; plugins</div>
           </div>
         </div>
 
-        <div class="hero-visual">
+        <button class="hero-visual" type="button" id="heroZoomBtn" aria-label="Zoom overview screenshot" data-i18n-aria="hero.zoomAria">
           <img
-            src="screenshots/hero-banner.png"
-            alt="Kael Shot v1.0 全能截图双工具栏、AI 视觉工作区与自动化工作流全景预览"
+            id="heroBannerImg"
+            src="screenshots/en/hero-banner.png"
+            data-src-en="screenshots/en/hero-banner.png"
+            data-src-zh="screenshots/hero-banner.png"
+            alt="Kael Shot v1.0 overview showing All-in-One dual toolbars, AI Vision Workspace, and After-Capture Pipelines"
+            data-alt-en="Kael Shot v1.0 overview showing All-in-One dual toolbars, AI Vision Workspace, and After-Capture Pipelines"
+            data-alt-zh="Kael Shot v1.0 全能截图双工具栏、AI 视觉工作区与自动化工作流全景预览"
             width="3040"
             height="1400"
             fetchpriority="high"
           >
-        </div>
+          <span class="hero-zoom-badge" aria-hidden="true">
+            <svg class="svg-icon svg-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/><path d="M11 8v6M8 11h6"/></svg>
+            <span data-i18n="hero.zoom">Click to expand</span>
+          </span>
+        </button>
       </div>
     </section>
 
@@ -714,81 +1040,93 @@
     <section id="features">
       <div class="container">
         <div class="sec-head">
-          <div class="sec-tag">Core Capabilities</div>
-          <h2>六大核心能力，打通「截图 → 理解 → 脱敏 → 归档 → 自动化」闭环</h2>
-          <p>坚持本地优先与零追踪原则：所有基础识别与隐私打码在端侧原生完成，云端 AI 仅按需显式触发并支持上传前自动脱敏。</p>
+          <div class="sec-tag" data-i18n="feat.tag">Core Capabilities</div>
+          <h2 data-i18n="feat.h2">Six pillars from capture to understanding and automation</h2>
+          <p data-i18n="feat.sub">Local-first with zero telemetry: core recognition and privacy redaction run entirely on device. Cloud AI is strictly opt-in with optional auto-redaction before upload.</p>
         </div>
 
         <div class="bento-grid">
           <article class="feature-card reveal">
-            <div class="feature-icon" aria-hidden="true">🎯</div>
-            <h3>All-in-One 全能截图与双工具栏</h3>
-            <p>透明黑色遮罩 + 紫白双层高对比选区边框，支持自定义排序的底部高频功能栏与右侧矢量标注栏；拖拽选区时背景零抖动，且已绘直线、矩形、椭圆、文字标注随选区同步移动。</p>
+            <div class="feature-icon" aria-hidden="true">
+              <svg class="svg-icon svg-icon-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>
+            </div>
+            <h3 data-i18n="f1.title">All-in-One Capture &amp; Dual Toolbars</h3>
+            <p data-i18n="f1.desc">Translucent black mask with an indigo/white high-contrast border. Customize and reorder the bottom action bar while annotating from the right rail — zero background jitter and all drawn shapes track selection drags seamlessly.</p>
             <div class="chip-row">
-              <span class="chip">原位标注</span>
-              <span class="chip">ScrollSnap 长截图</span>
-              <span class="chip">自定义排序</span>
-              <span class="chip">11×11 取色器</span>
+              <span class="chip" data-i18n="f1.c1">In-Place Edit</span>
+              <span class="chip" data-i18n="f1.c2">ScrollSnap Stitch</span>
+              <span class="chip" data-i18n="f1.c3">Custom Order</span>
+              <span class="chip" data-i18n="f1.c4">11×11 Eyedropper</span>
             </div>
           </article>
 
           <article class="feature-card reveal">
-            <div class="feature-icon" aria-hidden="true">⚡</div>
-            <h3>Quick Access 浮层 &amp; 二维码秒解</h3>
-            <p>截图后即刻出现半透明玻璃浮层，支持拖拽直发外部应用、常驻锁定、全键盘单键速控（<code>C/S/E/T/R/B/A/P/D</code>），并内置 Apple Vision 本地二维码/条码自动识别与一键打开链接。</p>
+            <div class="feature-icon" aria-hidden="true">
+              <svg class="svg-icon svg-icon-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+            </div>
+            <h3 data-i18n="f2.title">Quick Access Overlay &amp; QR Decoder</h3>
+            <p data-i18n-html="f2.desc">A frosted glass card appears instantly after capture with drag-to-app export, pin lock, and single-key shortcuts (<code>C/S/E/T/R/B/A/P/D</code>). Built-in Apple Vision decodes QR codes and barcodes locally to copy or open links in one click.</p>
             <div class="chip-row">
-              <span class="chip">单键极速流</span>
-              <span class="chip">二维码解析</span>
-              <span class="chip">拖拽直发</span>
-              <span class="chip">悬浮贴图 Pin</span>
+              <span class="chip" data-i18n="f2.c1">Single-Key Flow</span>
+              <span class="chip" data-i18n="f2.c2">QR / Barcodes</span>
+              <span class="chip" data-i18n="f2.c3">Drag &amp; Drop</span>
+              <span class="chip" data-i18n="f2.c4">Desktop Pin</span>
             </div>
           </article>
 
           <article class="feature-card reveal">
-            <div class="feature-icon" aria-hidden="true">✨</div>
-            <h3>AI 截图助手（OpenAI 兼容 / Ollama）</h3>
-            <p>原生流式 SSE 多模态侧边工作区，兼容 OpenAI、OpenRouter、DeepSeek、通义、智谱与本地 Ollama；内置 7 大预设 + 自定义 Prompt 模板，支持导出 Markdown、写入历史摘要与一键发送到插件。</p>
+            <div class="feature-icon" aria-hidden="true">
+              <svg class="svg-icon svg-icon-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/></svg>
+            </div>
+            <h3 data-i18n="f3.title">AI Vision Workspace (OpenAI / Ollama)</h3>
+            <p data-i18n="f3.desc">Native streaming SSE multimodal sidebar compatible with OpenAI, OpenRouter, DeepSeek, Qwen, and local Ollama. Includes 7 built-in presets plus custom prompt CRUD, Markdown export, history summary saving, and Send to Plugin.</p>
             <div class="chip-row">
-              <span class="chip">SSE 流式问答</span>
-              <span class="chip">自定义模板</span>
-              <span class="chip">Keychain 密钥</span>
-              <span class="chip">上传前打码</span>
+              <span class="chip" data-i18n="f3.c1">SSE Streaming</span>
+              <span class="chip" data-i18n="f3.c2">Custom Prompts</span>
+              <span class="chip" data-i18n="f3.c3">Keychain Keys</span>
+              <span class="chip" data-i18n="f3.c4">Pre-Upload Redact</span>
             </div>
           </article>
 
           <article class="feature-card reveal">
-            <div class="feature-icon" aria-hidden="true">🛡️</div>
-            <h3>100% 本地一键智能隐私打码</h3>
-            <p>基于 Apple Vision + 正则离线识别手机号、邮箱、身份证号、银行卡号、IPv4 / IPv6、API 密钥/JWT、人脸头像与用户自定义敏感词黑名单；生成的非破坏性打码图层可逐项微调或删除。</p>
+            <div class="feature-icon" aria-hidden="true">
+              <svg class="svg-icon svg-icon-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/><path d="m9 12 2 2 4-4"/></svg>
+            </div>
+            <h3 data-i18n="f4.title">100% On-Device Privacy Redaction</h3>
+            <p data-i18n="f4.desc">Powered by Apple Vision and offline regex to detect phone numbers, emails, national IDs, bank cards, IPv4 / IPv6, API keys / JWTs, faces / avatars, and custom keyword blocklists. Generates non-destructive layers you can tweak or delete.</p>
             <div class="chip-row">
-              <span class="chip">零云端上传</span>
-              <span class="chip">IPv4 / IPv6</span>
-              <span class="chip">API 密钥/JWT</span>
-              <span class="chip">自定义敏感词</span>
+              <span class="chip" data-i18n="f4.c1">Zero Upload</span>
+              <span class="chip" data-i18n="f4.c2">IPv4 / IPv6</span>
+              <span class="chip" data-i18n="f4.c3">API Keys / JWT</span>
+              <span class="chip" data-i18n="f4.c4">Custom Keywords</span>
             </div>
           </article>
 
           <article class="feature-card reveal">
-            <div class="feature-icon" aria-hidden="true">📚</div>
-            <h3>SQLite FTS5 截图信息库</h3>
-            <p>把截图从散落图片变成可检索知识库：自动记录浏览器来源网页 URL（Safari / Chrome / Arc / Edge / Brave），后台增量建立 OCR 全文索引，支持多标签、文件夹、回收站、批量插件、云端链接撤销与缩略图瘦身。</p>
+            <div class="feature-icon" aria-hidden="true">
+              <svg class="svg-icon svg-icon-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/></svg>
+            </div>
+            <h3 data-i18n="f5.title">SQLite FTS5 Searchable Library</h3>
+            <p data-i18n="f5.desc">Turn scattered screenshots into a searchable knowledge base. Captures active browser webpage URLs (Safari, Chrome, Arc, Edge, Brave), indexes OCR text in the background, and supports tags, folders, trash, batch plugins, link revocation, and thumbnail compaction.</p>
             <div class="chip-row">
-              <span class="chip">FTS5 全文检索</span>
-              <span class="chip">来源网页 URL</span>
-              <span class="chip">多标签筛选</span>
-              <span class="chip">缩略图瘦身</span>
+              <span class="chip" data-i18n="f5.c1">FTS5 Full-Text</span>
+              <span class="chip" data-i18n="f5.c2">Source URL</span>
+              <span class="chip" data-i18n="f5.c3">Multi-Tags</span>
+              <span class="chip" data-i18n="f5.c4">Storage Trim</span>
             </div>
           </article>
 
           <article class="feature-card reveal">
-            <div class="feature-icon" aria-hidden="true">🚀</div>
-            <h3>链式工作流 &amp; PluginKit / Orca 生态</h3>
-            <p>支持自由编排、排序与剪贴板试跑多步骤工作流（隐私打码 → OCR → AI 处理 → 追加写入 Obsidian Markdown → 飞书/钉钉 Webhook → Orca Agent），每条工作流可绑定独立全局快捷键或固定到截图栏。</p>
+            <div class="feature-icon" aria-hidden="true">
+              <svg class="svg-icon svg-icon-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="8" height="8" x="3" y="3" rx="2"/><path d="M7 11v4a2 2 0 0 0 2 2h4"/><rect width="8" height="8" x="13" y="13" rx="2"/></svg>
+            </div>
+            <h3 data-i18n="f6.title">Workflows &amp; PluginKit / Orca</h3>
+            <p data-i18n="f6.desc">Build, reorder, and clipboard-test multi-step pipelines (Redact → OCR → AI Prompt → Append Obsidian Markdown → Webhook POST → Orca Agent). Bind any workflow to its own global shortcut or pin it directly to the capture bar.</p>
             <div class="chip-row">
-              <span class="chip">追加 Markdown</span>
-              <span class="chip">Webhook 推送</span>
-              <span class="chip">独立快捷键</span>
-              <span class="chip">Orca 插件</span>
+              <span class="chip" data-i18n="f6.c1">Append Markdown</span>
+              <span class="chip" data-i18n="f6.c2">Webhooks</span>
+              <span class="chip" data-i18n="f6.c3">Global Hotkeys</span>
+              <span class="chip" data-i18n="f6.c4">Orca Plugin</span>
             </div>
           </article>
         </div>
@@ -799,76 +1137,58 @@
     <section id="screenshots">
       <div class="container">
         <div class="sec-head">
-          <div class="sec-tag">Interface Gallery</div>
-          <h2>原生 macOS 视觉与交互预览</h2>
-          <p>点击任意界面卡片即可查看大图（支持点击遮罩或按 Esc 键轻关闭）。全套展示图均采用脱敏示例内容，零隐私泄露。</p>
+          <div class="sec-tag" data-i18n="shots.tag">Interface Gallery</div>
+          <h2 data-i18n="shots.h2">Native macOS visuals &amp; interactions</h2>
+          <p data-i18n="shots.sub">Click any card to inspect full size — use arrow keys to browse, or click the backdrop / press Esc to close. All previews use sanitized sample data.</p>
         </div>
 
         <div class="shots-grid">
-          <button class="shot-card reveal" type="button"
-            data-src="screenshots/01-capture-hud.png"
-            data-title="1. All-in-One 全能截图与双工具栏"
-            data-desc="透明黑色遮罩与品牌紫/白双层选区边框，右侧矢量标注栏与可自定义排序的底部高频操作栏协同工作；所有已绘标注在拖拽选区时同步跟随移动。">
+          <button class="shot-card reveal" type="button" data-shot-index="0">
             <div class="shot-frame">
-              <img src="screenshots/01-capture-hud.png" alt="All-in-One 全能截图与双工具栏" width="1920" height="1200" loading="lazy">
+              <img src="screenshots/en/01-capture-hud.png" alt="All-in-One Capture and Dual Toolbars" width="1920" height="1200" loading="lazy">
             </div>
-            <div class="shot-title">1. All-in-One 双工具栏</div>
-            <div class="shot-desc">自定义排序底部栏 · 原位标注 · 标注随选区同步拖拽</div>
+            <div class="shot-title" data-i18n="s1.title">1. All-in-One Dual Toolbars</div>
+            <div class="shot-desc" data-i18n="s1.short">Custom bottom bar · In-place annotation · Shapes track drag</div>
           </button>
 
-          <button class="shot-card reveal" type="button"
-            data-src="screenshots/02-quick-access-qr.png"
-            data-title="2. Quick Access 浮层与二维码自动识别"
-            data-desc="截图后即刻显示玻璃拟态悬浮卡片，支持常驻锁定、拖拽到外部应用、9 个单键快捷键以及本地 Apple Vision 二维码/条码自动解析。">
+          <button class="shot-card reveal" type="button" data-shot-index="1">
             <div class="shot-frame">
-              <img src="screenshots/02-quick-access-qr.png" alt="Quick Access 浮层与二维码自动识别" width="1920" height="1200" loading="lazy">
+              <img src="screenshots/en/02-quick-access-qr.png" alt="Quick Access Overlay and QR Decoding" width="1920" height="1200" loading="lazy">
             </div>
-            <div class="shot-title">2. Quick Access &amp; 二维码</div>
-            <div class="shot-desc">全键盘单键速控 · 拖拽直发 · 本地二维码解析</div>
+            <div class="shot-title" data-i18n="s2.title">2. Quick Access &amp; QR Decoding</div>
+            <div class="shot-desc" data-i18n="s2.short">Single-key flow · Drag to any app · Local QR decoding</div>
           </button>
 
-          <button class="shot-card reveal" type="button"
-            data-src="screenshots/03-ai-assistant.png"
-            data-title="3. AI 截图助手与多模态工作区"
-            data-desc="OpenAI 兼容协议 + 本地 Ollama，支持 7 大内置模板与用户自定义 Prompt CRUD、上传前自动本地隐私打码，以及每条回复一键导出 Markdown / 写入历史 / 发送到 Orca 插件。">
+          <button class="shot-card reveal" type="button" data-shot-index="2">
             <div class="shot-frame">
-              <img src="screenshots/03-ai-assistant.png" alt="AI 截图助手与多模态工作区" width="1920" height="1200" loading="lazy">
+              <img src="screenshots/en/03-ai-assistant.png" alt="AI Vision Workspace" width="1920" height="1200" loading="lazy">
             </div>
-            <div class="shot-title">3. AI 截图助手工作区</div>
-            <div class="shot-desc">OpenAI 兼容 / Ollama · 自定义模板 · 一键发到插件</div>
+            <div class="shot-title" data-i18n="s3.title">3. AI Vision Workspace</div>
+            <div class="shot-desc" data-i18n="s3.short">OpenAI / Ollama · Custom prompts · Send to Plugin</div>
           </button>
 
-          <button class="shot-card reveal" type="button"
-            data-src="screenshots/04-privacy-redact.png"
-            data-title="4. 本地一键智能隐私打码"
-            data-desc="100% 端侧 Apple Vision 与正则检测：手机号、邮箱、身份证号、银行卡号、IPv4/IPv6、API 密钥/JWT、人脸头像与自定义敏感词黑名单，各类别可独立勾选。">
+          <button class="shot-card reveal" type="button" data-shot-index="3">
             <div class="shot-frame">
-              <img src="screenshots/04-privacy-redact.png" alt="本地一键智能隐私打码" width="1920" height="1200" loading="lazy">
+              <img src="screenshots/en/04-privacy-redact.png" alt="On-Device Smart Privacy Redaction" width="1920" height="1200" loading="lazy">
             </div>
-            <div class="shot-title">4. 本地智能隐私打码</div>
-            <div class="shot-desc">8 类敏感信息按类开关 · 自定义敏感词 · 非破坏性图层</div>
+            <div class="shot-title" data-i18n="s4.title">4. Local Privacy Redaction</div>
+            <div class="shot-desc" data-i18n="s4.short">8 toggleable categories · Custom keywords · Editable layers</div>
           </button>
 
-          <button class="shot-card reveal" type="button"
-            data-src="screenshots/05-history-fts5.png"
-            data-title="5. 截图信息库（SQLite FTS5 全文检索）"
-            data-desc="按图内 OCR 文字、浏览器来源 URL、AI 摘要、多标签与是否已标注筛选；支持批量移入文件夹、合并 PDF、运行插件及撤销云端分享链接。">
+          <button class="shot-card reveal" type="button" data-shot-index="4">
             <div class="shot-frame">
-              <img src="screenshots/05-history-fts5.png" alt="截图信息库与 SQLite FTS5 全文检索" width="1920" height="1200" loading="lazy">
+              <img src="screenshots/en/05-history-fts5.png" alt="SQLite FTS5 Searchable History" width="1920" height="1200" loading="lazy">
             </div>
-            <div class="shot-title">5. FTS5 截图信息库</div>
-            <div class="shot-desc">图内全文搜图 · 来源网页 URL · 多标签与批量操作</div>
+            <div class="shot-title" data-i18n="s5.title">5. FTS5 Searchable History</div>
+            <div class="shot-desc" data-i18n="s5.short">Full-text OCR search · Source URL · Tags &amp; batch actions</div>
           </button>
 
-          <button class="shot-card reveal" type="button"
-            data-src="screenshots/06-workflows-plugins.png"
-            data-title="6. 自动化工作流、Webhook 与存储治理"
-            data-desc="可视化编排与剪贴板试跑链式工作流（追加 Markdown、飞书/钉钉 Webhook、Orca 插件），配套历史 OCR 索引补建、按天数清理与原图瘦身。">
+          <button class="shot-card reveal" type="button" data-shot-index="5">
             <div class="shot-frame">
-              <img src="screenshots/06-workflows-plugins.png" alt="自动化工作流、Webhook 与存储治理" width="1920" height="1200" loading="lazy">
+              <img src="screenshots/en/06-workflows-plugins.png" alt="Automated Workflows and Storage Governance" width="1920" height="1200" loading="lazy">
             </div>
-            <div class="shot-title">6. 自动化工作流 &amp; 治理</div>
-            <div class="shot-desc">独立快捷键 · Markdown / Webhook · 缩略图瘦身</div>
+            <div class="shot-title" data-i18n="s6.title">6. Workflows &amp; Governance</div>
+            <div class="shot-desc" data-i18n="s6.short">Global hotkeys · Markdown / Webhooks · Thumbnail trim</div>
           </button>
         </div>
       </div>
@@ -878,47 +1198,47 @@
     <section id="architecture">
       <div class="container">
         <div class="sec-head">
-          <div class="sec-tag">Modular Swift 6 Architecture</div>
-          <h2>14 个独立 Swift Package · 423 个原生 Swift 源文件</h2>
-          <p>严格隔离采集、标注、端侧视觉、多模态 AI、历史存储与插件执行层，全链路 Swift 6 并发安全校验，启动轻量、响应迅捷。</p>
+          <div class="sec-tag" data-i18n="arch.tag">Modular Swift 6 Architecture</div>
+          <h2 data-i18n="arch.h2">14 Swift Packages · 423 native Swift files</h2>
+          <p data-i18n="arch.sub">Clean separation across capture, annotation, on-device vision, multimodal AI, SQLite storage, and plugin runners — built with Swift 6 strict concurrency checking.</p>
         </div>
 
         <div class="arch-wrap reveal">
           <div class="arch-layer">
-            <div class="arch-layer-title">Presentation &amp; App Layer · SwiftUI + AppKit (App/Sources)</div>
+            <div class="arch-layer-title" data-i18n="arch.l1">Presentation &amp; App Layer · SwiftUI + AppKit (App/Sources)</div>
             <div class="arch-nodes">
-              <div class="arch-node"><strong>Capture &amp; QuickAccess</strong><span>全能双工具栏 HUD · 原位标注 · 单键浮层 · 二维码结果窗</span></div>
-              <div class="arch-node"><strong>AI &amp; Workflows</strong><span>多模态侧边工作区 · 链式工作流编辑器 · Orca 插件协同</span></div>
-              <div class="arch-node"><strong>History &amp; Preferences</strong><span>FTS5 信息库 · 12 语言实时切换 · 系统快捷键冲突检测</span></div>
+              <div class="arch-node"><strong>Capture &amp; QuickAccess</strong><span data-i18n="arch.n1">Dual-toolbar HUD · In-place annotation · Single-key overlay · QR window</span></div>
+              <div class="arch-node"><strong>AI &amp; Workflows</strong><span data-i18n="arch.n2">Multimodal sidebar · Pipeline editor · Orca plugin integration</span></div>
+              <div class="arch-node"><strong>History &amp; Preferences</strong><span data-i18n="arch.n3">FTS5 library · 12 live languages · macOS shortcut conflict checker</span></div>
             </div>
           </div>
 
           <div class="arch-layer">
-            <div class="arch-layer-title">Capture, Annotation &amp; Recording Packages (5 Packages)</div>
+            <div class="arch-layer-title" data-i18n="arch.l2">Capture, Annotation &amp; Recording Packages (7 Packages)</div>
             <div class="arch-nodes">
-              <div class="arch-node"><strong>CaptureKit</strong><span>ScreenCaptureKit + ScrollSnap 三列重叠长截图拼接</span></div>
-              <div class="arch-node"><strong>AnnotationKit</strong><span>非破坏性矢量图层 · 马赛克/模糊 · Beautify GPU 渲染</span></div>
-              <div class="arch-node"><strong>RecordingKit &amp; CameraKit</strong><span>MP4/GIF 录制 · 系统音频+麦克风 · 4 形态摄像头 PiP</span></div>
-              <div class="arch-node"><strong>EditorKit · EffectsKit · ExportKit</strong><span>时间线裁剪 · 光标平滑 · 按键可视化 · 智能缩放导出</span></div>
+              <div class="arch-node"><strong>CaptureKit</strong><span data-i18n="arch.n4">ScreenCaptureKit + ScrollSnap 3-column overlap scrolling stitcher</span></div>
+              <div class="arch-node"><strong>AnnotationKit</strong><span data-i18n="arch.n5">Non-destructive vector layers · Mosaic/blur · Beautify GPU renderer</span></div>
+              <div class="arch-node"><strong>RecordingKit &amp; CameraKit</strong><span data-i18n="arch.n6">MP4/GIF capture · System audio + mic · 4-shape camera PiP</span></div>
+              <div class="arch-node"><strong>EditorKit · EffectsKit · ExportKit</strong><span data-i18n="arch.n7">Timeline trim · Cursor smoothing · Keystroke HUD · Smart zoom export</span></div>
             </div>
           </div>
 
           <div class="arch-layer">
-            <div class="arch-layer-title">On-Device Vision &amp; Multi-Modal AI Packages (3 Packages)</div>
+            <div class="arch-layer-title" data-i18n="arch.l3">On-Device Vision &amp; Multimodal AI Packages (3 Packages)</div>
             <div class="arch-nodes">
-              <div class="arch-node"><strong>OCRKit</strong><span>Apple Vision 离线 OCR · PrivacyDetector 隐私打码 · BarcodeDetector 二维码</span></div>
-              <div class="arch-node"><strong>AIKit</strong><span>OpenAI 兼容多模态 SSE 客户端 · 本地 Ollama · 自定义 Prompt 模板</span></div>
-              <div class="arch-node"><strong>TranslationKit</strong><span>Apple 原生翻译 &amp; OpenAI 兼容多引擎划词/截图翻译</span></div>
+              <div class="arch-node"><strong>OCRKit</strong><span data-i18n="arch.n8">Apple Vision offline OCR · PrivacyDetector · BarcodeDetector</span></div>
+              <div class="arch-node"><strong>AIKit</strong><span data-i18n="arch.n9">OpenAI-compatible SSE client · Local Ollama · Custom prompt templates</span></div>
+              <div class="arch-node"><strong>TranslationKit</strong><span data-i18n="arch.n10">Apple native translation &amp; OpenAI-compatible multi-engine adapter</span></div>
             </div>
           </div>
 
           <div class="arch-layer">
-            <div class="arch-layer-title">Storage, Cloud &amp; Extensibility Packages (4 Packages)</div>
+            <div class="arch-layer-title" data-i18n="arch.l4">Storage, Cloud &amp; Extensibility Packages (4 Packages)</div>
             <div class="arch-nodes">
-              <div class="arch-node"><strong>HistoryKit (Schema v6)</strong><span>SQLite FTS5 全文检索 · 标签 · 来源 URL · 回收站 · 缩略图瘦身</span></div>
-              <div class="arch-node"><strong>PluginKit (Spec v1)</strong><span>executable / urlScheme / httpWebhook 三 runner · 滚动收件箱</span></div>
-              <div class="arch-node"><strong>ShareKit</strong><span>S3 / Cloudflare R2 / 腾讯云 COS / 阿里云 OSS 与链接撤销</span></div>
-              <div class="arch-node"><strong>SharedKit</strong><span>Keychain 密钥托管 · TCC 权限检查 · 工作流模型 · 自动化 URL</span></div>
+              <div class="arch-node"><strong>HistoryKit (Schema v6)</strong><span data-i18n="arch.n11">SQLite FTS5 search · Tags · Source URL · Trash · Thumbnail compaction</span></div>
+              <div class="arch-node"><strong>PluginKit (Spec v1)</strong><span data-i18n="arch.n12">executable / urlScheme / httpWebhook runners · Rolling inbox</span></div>
+              <div class="arch-node"><strong>ShareKit</strong><span data-i18n="arch.n13">S3 / Cloudflare R2 / Tencent COS / Alibaba OSS &amp; link revocation</span></div>
+              <div class="arch-node"><strong>SharedKit</strong><span data-i18n="arch.n14">Keychain secrets · TCC checks · Workflow models · Automation URLs</span></div>
             </div>
           </div>
         </div>
@@ -929,45 +1249,45 @@
     <section id="engineering">
       <div class="container">
         <div class="sec-head">
-          <div class="sec-tag">Engineering Details</div>
-          <h2>面向高频桌面效率的原生细节打磨</h2>
-          <p>从 Retina 零抖动选区、非破坏性图层同步到免重授权限的本地稳定签名，处处针对真实 macOS 痛点设计。</p>
+          <div class="sec-tag" data-i18n="eng.tag">Engineering Details</div>
+          <h2 data-i18n="eng.h2">Native craft built for daily macOS speed</h2>
+          <p data-i18n="eng.sub">From jitter-free Retina selection dragging to persistent local signing that keeps screen-recording permissions intact across rebuilds.</p>
         </div>
 
         <div class="table-wrap reveal">
           <table>
             <thead>
               <tr>
-                <th>工程维度</th>
-                <th>核心实现方案</th>
-                <th>体验收益</th>
+                <th data-i18n="eng.th1">Area</th>
+                <th data-i18n="eng.th2">Implementation</th>
+                <th data-i18n="eng.th3">Outcome</th>
               </tr>
             </thead>
             <tbody>
               <tr>
-                <td><strong>零抖动选区与标注跟随</strong></td>
-                <td>透明点击测试画布 + 选区纯平移 <code>objectOffset = .zero</code> 坐标同步 + <code>acceptsFirstMouse</code></td>
-                <td><span class="badge-ok">移动选区画面零形变</span></td>
+                <td><strong data-i18n="e1.a">Zero-Jitter Selection &amp; Layers</strong></td>
+                <td data-i18n-html="e1.b">Transparent hit-test canvas + <code>objectOffset = .zero</code> sync on pure drags + <code>acceptsFirstMouse</code></td>
+                <td><span class="badge-ok" data-i18n="e1.c">No distortion while dragging</span></td>
               </tr>
               <tr>
-                <td><strong>端侧隐私防线</strong></td>
-                <td>Apple Vision 文本/人脸检测 + IPv4/IPv6/API Key/自定义敏感词正则，上传 AI 前强制本地脱敏</td>
-                <td><span class="badge-ok">敏感信息零明文外泄</span></td>
+                <td><strong data-i18n="e2.a">On-Device Privacy Boundary</strong></td>
+                <td data-i18n="e2.b">Apple Vision text/face detection + IPv4/IPv6/API key/custom keyword regex, auto-redacting before AI upload</td>
+                <td><span class="badge-ok" data-i18n="e2.c">Zero plaintext leaks</span></td>
               </tr>
               <tr>
-                <td><strong>ScrollSnap 混合长截图</strong></td>
-                <td>Vision 配准 + 三列粗到细像素重叠校验 + 向上回滚防重复 + 懒加载底边刷新补帧</td>
-                <td><span class="badge-ok">固定顶栏/长网页精准拼接</span></td>
+                <td><strong data-i18n="e3.a">ScrollSnap Hybrid Stitcher</strong></td>
+                <td data-i18n="e3.b">Vision registration + 3-column coarse-to-fine overlap verification + backtrack dedup + lazy-load edge refresh</td>
+                <td><span class="badge-ok" data-i18n="e3.c">Clean long-page stitching</span></td>
               </tr>
               <tr>
-                <td><strong>FTS5 信息库与治理</strong></td>
-                <td>SQLite FTS5 索引 OCR/URL/摘要 + AppleScript 无侵入读取浏览器 URL + 一键缩略图瘦身</td>
-                <td><span class="badge-ok">海量截图毫秒级检索</span></td>
+                <td><strong data-i18n="e4.a">FTS5 Library &amp; Governance</strong></td>
+                <td data-i18n="e4.b">SQLite FTS5 indexing OCR/URL/summaries + browser URL capture + 1-click thumbnail-only compaction</td>
+                <td><span class="badge-ok" data-i18n="e4.c">Instant archive search</span></td>
               </tr>
               <tr>
-                <td><strong>免反复授权签名脚本</strong></td>
-                <td>内置 <code>setup-local-signing.sh</code> 创建持久自签名身份，固定 CDHash 绑定 TCC 权限</td>
-                <td><span class="badge-ok">自编译更新无需重开录屏权限</span></td>
+                <td><strong data-i18n="e5.a">Persistent Local Signing</strong></td>
+                <td data-i18n-html="e5.b"><code>setup-local-signing.sh</code> creates a trusted local identity so CDHash stays bound to TCC permissions</td>
+                <td><span class="badge-ok" data-i18n="e5.c">No repeated TCC prompts</span></td>
               </tr>
             </tbody>
           </table>
@@ -979,31 +1299,60 @@
     <section id="quickstart">
       <div class="container">
         <div class="sec-head">
-          <div class="sec-tag">Build, Sign &amp; Extend</div>
-          <h2>本地一键打包与 Orca 插件生态</h2>
-          <p>源码完全透明，不包含任何内置 API Key、证书或遥测脚本。克隆仓库后 3 条命令即可完成稳定签名与 DMG 打包。</p>
+          <div class="sec-tag" data-i18n="qs.tag">Build, Sign &amp; Extend</div>
+          <h2 data-i18n="qs.h2">One-command packaging &amp; Orca plugins</h2>
+          <p data-i18n="qs.sub">100% transparent source — zero bundled API keys, certificates, or analytics. Clone and ship a stably signed DMG in three commands.</p>
         </div>
 
         <div class="split-grid">
           <div class="code-panel reveal">
-            <h3>🛠️ 本地稳定签名与 Release 打包</h3>
-            <p style="margin:0;font-size:14px;color:var(--text-2);">需要 macOS 15.0+、Xcode 16+（Swift 6）与 <code>brew install xcodegen</code>。</p>
-            <pre><code>git clone https://github.com/KaelZhang321/kaelShot.git
+            <h3>
+              <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 17 10 11 4 5"/><line x1="12" x2="20" y1="19" y2="19"/></svg>
+              <span data-i18n="qs.leftTitle">Local Signing &amp; Release Build</span>
+            </h3>
+            <p style="margin:0;font-size:14px;color:var(--text-2);" data-i18n-html="qs.req">Requires macOS 15.0+, Xcode 16+ (Swift 6), and <code>brew install xcodegen</code>.</p>
+            <div class="copyable">
+              <span class="copy">
+                <button type="button" class="copy-button" command="--copy" commandfor="buildSnippet" aria-label="Copy build commands" data-i18n-aria="qs.copyBuildAria">
+                  <svg class="svg-icon svg-icon-sm icon-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
+                  <svg class="svg-icon svg-icon-sm icon-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                  <svg class="svg-icon svg-icon-sm icon-fail" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                </button>
+                <span class="copy-tip" role="status"></span>
+              </span>
+              <pre tabindex="0"><code id="buildSnippet" data-i18n="qs.snippet">git clone https://github.com/KaelZhang321/kaelShot.git
 cd kaelShot
 
-# 仅需执行一次：安装本地稳定证书，避免更新后重复授予屏幕录制权限
+# Run once: install local signing cert so TCC permissions persist
 ./scripts/setup-local-signing.sh
 
-# 一键构建 Release、稳定签名并生成 DMG / ZIP 与 SHA-256
+# Build Release, sign stably, and produce .app, .dmg &amp; .zip
 ./scripts/package.sh</code></pre>
+            </div>
           </div>
 
           <div class="code-panel reveal">
-            <h3>🧩 官方插件 &amp; 自动化集成</h3>
+            <h3>
+              <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/></svg>
+              <span data-i18n="qs.rightTitle">Official Plugin &amp; First-Launch Note</span>
+            </h3>
             <ol class="step-list">
-              <li><strong>官方 Orca AI Agent 插件</strong>：进入「设置 → 插件」一键安装 <a href="https://github.com/KaelZhang321/kaelshot-plugin-orca" target="_blank" rel="noopener noreferrer" style="color:var(--accent);text-decoration:underline;">kaelshot-plugin-orca</a>，截图或 AI 回复可直连 Claude / Codex / Antigravity。</li>
-              <li><strong>自动化 URL 协议</strong>：在设置开启后可通过 Raycast / Alfred / Shortcuts 调用 <code>kaelshot://grab/all-in-one</code>、<code>kaelshot://grab/ocr</code>、<code>kaelshot://grab/history</code> 等 20+ 指令。</li>
-              <li><strong>首次下载 DMG 提示</strong>：开源分发版使用本地自签名证书，若首次打开遇 macOS Gatekeeper 拦截，在终端执行 <code>xattr -cr "/Applications/Kael Shot.app"</code> 即可正常运行。</li>
+              <li data-i18n-html="qs.s1"><strong>Official Orca AI Agent Plugin</strong>: Open <em>Settings → Plugins</em> for 1-click install of <a href="https://github.com/KaelZhang321/kaelshot-plugin-orca" target="_blank" rel="noopener noreferrer">kaelshot-plugin-orca</a> to send screenshots or AI replies straight to Claude, Codex, or Antigravity.</li>
+              <li data-i18n-html="qs.s2"><strong>Automation URL Scheme</strong>: Trigger 20+ actions from Raycast, Alfred, or Shortcuts such as <code>kaelshot://grab/all-in-one</code>, <code>kaelshot://grab/ocr</code>, and <code>kaelshot://grab/history</code>.</li>
+              <li>
+                <span data-i18n-html="qs.s3"><strong>Unsigned/Unnotarized DMG Note</strong>: After dragging <code>Kael Shot.app</code> into <code>/Applications</code>, if macOS Gatekeeper blocks the first launch, run once:</span>
+                <div class="copyable copyable-inline">
+                  <span class="copy">
+                    <button type="button" class="copy-button" command="--copy" commandfor="gatekeeperCmd" aria-label="Copy Gatekeeper command" data-i18n-aria="qs.copyGkAria">
+                      <svg class="svg-icon svg-icon-sm icon-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
+                      <svg class="svg-icon svg-icon-sm icon-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                      <svg class="svg-icon svg-icon-sm icon-fail" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                    </button>
+                    <span class="copy-tip" role="status"></span>
+                  </span>
+                  <pre tabindex="0"><code id="gatekeeperCmd">xattr -cr "/Applications/Kael Shot.app"</code></pre>
+                </div>
+              </li>
             </ol>
           </div>
         </div>
@@ -1013,18 +1362,18 @@ cd kaelShot
     <!-- Support & Sponsor -->
     <section id="support" style="padding-top: 24px;">
       <div class="container">
-        <div class="code-panel reveal" style="text-align: center; padding: 32px 24px;">
-          <div class="sec-tag" style="margin-bottom: 10px;">Support Open Source</div>
-          <h2 style="margin: 0 0 10px; font-size: clamp(22px, 3vw, 28px);">MIT 永久免费开源 · 零广告零付费墙</h2>
-          <p style="margin: 0 auto 22px; max-width: 640px; font-size: 14px; color: var(--text-2);">
-            Kael Shot 遵循 MIT 协议完全开源，没有任何订阅墙、账号强制登录或统计埋点。如果它显著提升了你的 macOS 日常截图与 AI 工作流效率，欢迎点亮 GitHub Star，或在爱发电（支持微信 / 支付宝）请作者喝杯咖啡！
+        <div class="code-panel sponsor-panel reveal">
+          <div class="sec-tag" style="margin-bottom: 10px;" data-i18n="sup.tag">Support Open Source</div>
+          <h2 style="margin: 0 0 10px; font-size: clamp(22px, 3vw, 28px);" data-i18n="sup.h2">MIT-licensed · Free forever, zero paywalls</h2>
+          <p style="margin: 0 auto 22px; max-width: 640px; font-size: 14.5px; color: var(--text-2);" data-i18n="sup.sub">
+            Kael Shot has no subscriptions, no required accounts, and no tracking SDKs. If it speeds up your daily macOS capture and AI workflow, star the repository on GitHub or buy the author a coffee on Afdian.
           </p>
           <div style="display: flex; flex-wrap: wrap; justify-content: center; gap: 12px;">
-            <a class="btn btn-primary" href="https://ifdian.net/a/kaelzhang" target="_blank" rel="noopener noreferrer">
-              ❤️ 爱发电支持作者
+            <a class="btn btn-primary" href="https://ifdian.net/a/kaelzhang" target="_blank" rel="noopener noreferrer" data-i18n="sup.afdian">
+              Support on Afdian
             </a>
-            <a class="btn btn-secondary" href="https://github.com/KaelZhang321/kaelShot" target="_blank" rel="noopener noreferrer">
-              ⭐ 前往 GitHub 点亮 Star
+            <a class="btn btn-secondary" href="https://github.com/KaelZhang321/kaelShot" target="_blank" rel="noopener noreferrer" data-i18n="sup.star">
+              Star on GitHub
             </a>
           </div>
         </div>
@@ -1034,15 +1383,15 @@ cd kaelShot
 
   <footer>
     <div class="container footer-inner">
-      <div>
-        <strong>Kael Shot</strong> · MIT License 开源发布 · 原生 Swift 6 macOS 智能截图与工作流工作台。
+      <div data-i18n-html="foot.copy">
+        <strong>Kael Shot</strong> · MIT License · Native Swift 6 macOS smart screenshot &amp; workflow workstation.
       </div>
       <div class="footer-links">
-        <a href="https://github.com/KaelZhang321/kaelShot/releases/latest" target="_blank" rel="noopener noreferrer">下载 DMG (Releases)</a>
-        <a href="https://ifdian.net/a/kaelzhang" target="_blank" rel="noopener noreferrer">❤️ 赞助支持</a>
+        <a href="https://github.com/KaelZhang321/kaelShot/releases/latest" target="_blank" rel="noopener noreferrer" data-i18n="foot.rel">Download DMG (Releases)</a>
+        <a href="https://ifdian.net/a/kaelzhang" target="_blank" rel="noopener noreferrer" data-i18n="foot.sponsor">Sponsor</a>
         <a href="https://github.com/KaelZhang321/kaelShot" target="_blank" rel="noopener noreferrer">GitHub</a>
-        <a href="https://github.com/KaelZhang321/kaelshot-plugin-orca" target="_blank" rel="noopener noreferrer">Orca 官方插件</a>
-        <a href="https://github.com/KaelZhang321/kaelShot/blob/main/THIRD_PARTY_NOTICES.md" target="_blank" rel="noopener noreferrer">开源致谢</a>
+        <a href="https://github.com/KaelZhang321/kaelshot-plugin-orca" target="_blank" rel="noopener noreferrer" data-i18n="foot.orca">Orca Plugin</a>
+        <a href="https://github.com/KaelZhang321/kaelShot/blob/main/THIRD_PARTY_NOTICES.md" target="_blank" rel="noopener noreferrer" data-i18n="foot.credits">Third-Party Notices</a>
         <a href="https://github.com/KaelZhang321/kaelShot/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MIT License</a>
       </div>
     </div>
@@ -1051,68 +1400,534 @@ cd kaelShot
   <!-- Native light-dismiss modal dialog for full-size screenshot preview -->
   <dialog id="shotDialog" closedby="any" aria-labelledby="shotTitle">
     <div class="dialog-head">
-      <h3 id="shotTitle">界面预览</h3>
-      <form method="dialog">
-        <button class="icon-btn" type="submit" aria-label="关闭预览">✕</button>
-      </form>
+      <div class="dialog-title-group">
+        <h3 id="shotTitle">Preview</h3>
+        <span id="shotCounter" class="dialog-counter">1 / 6</span>
+      </div>
+      <div class="dialog-controls">
+        <button id="shotPrev" class="icon-btn" type="button" aria-label="Previous screenshot" data-i18n-aria="dlg.prev">
+          <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
+        </button>
+        <button id="shotNext" class="icon-btn" type="button" aria-label="Next screenshot" data-i18n-aria="dlg.next">
+          <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+        </button>
+        <form method="dialog">
+          <button class="icon-btn" type="submit" aria-label="Close preview" data-i18n-aria="dlg.close">
+            <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </form>
+      </div>
     </div>
     <div class="dialog-img-wrap">
-      <img id="shotPreviewImg" src="screenshots/01-capture-hud.png" alt="界面大图预览" width="1920" height="1200" fetchpriority="low">
+      <img id="shotPreviewImg" src="screenshots/en/01-capture-hud.png" alt="Screenshot preview" width="1920" height="1200" fetchpriority="low">
     </div>
     <p id="shotCaption" class="dialog-caption"></p>
   </dialog>
 
   <script>
-    // 1. Two-state dark/light theme toggle following modern color-scheme <meta> pattern
     (() => {
-      const meta = document.querySelector('meta[name="color-scheme"]');
-      const toggle = document.getElementById('themeToggle');
-      const mql = window.matchMedia('(prefers-color-scheme: dark)');
-
-      const getStored = () => {
-        try { return localStorage.getItem('color-scheme'); } catch (_) { return null; }
-      };
-      const getSystem = () => (mql.matches ? 'dark' : 'light');
-
-      toggle?.addEventListener('click', () => {
-        const current = getStored() || getSystem();
-        const target = current === 'dark' ? 'light' : 'dark';
-        const sys = getSystem();
-        try {
-          if (target === sys) {
-            localStorage.removeItem('color-scheme');
-            meta.content = 'light dark';
-          } else {
-            localStorage.setItem('color-scheme', target);
-            meta.content = target;
-          }
-        } catch (_) {
-          meta.content = target;
+      // 1. Bilingual i18n dictionary (default: English)
+      const I18N = {
+        en: {
+          title: 'Kael Shot v1.0 — Native macOS Smart Screenshot, Local Privacy Redaction & AI Vision Workstation',
+          description: 'Kael Shot is an open-source, local-first macOS (Swift 6) capture workstation: All-in-One dual toolbars & in-place annotation, Quick Access single-key overlay, on-device Vision QR/OCR/privacy redaction, OpenAI-compatible & Ollama multimodal AI assistant, SQLite FTS5 full-text search, chained workflows, and PluginKit / Orca plugins.',
+          copied: 'Copied',
+          copyFailed: 'Copy failed',
+          skip: 'Skip to content',
+          'nav.aria': 'Primary navigation',
+          'nav.features': 'Features',
+          'nav.screenshots': 'Screenshots',
+          'nav.architecture': 'Architecture',
+          'nav.engineering': 'Engineering',
+          'nav.quickstart': 'Build & Plugins',
+          'nav.download': 'Download DMG',
+          'lang.aria': 'Language switcher',
+          'theme.title': 'Toggle light or dark theme',
+          'theme.toLight': 'Switch to light theme',
+          'theme.toDark': 'Switch to dark theme',
+          'hero.eyebrow': 'macOS 15.0 – 27+ · Swift 6 · SwiftUI & AppKit · 14 Swift Packages · MIT License',
+          'hero.h1a': 'Not just a screenshot app —',
+          'hero.h1b': 'a native macOS vision workstation.',
+          'hero.sub': 'An open-source, local-first productivity tool for developers, designers, and knowledge workers. Capture, annotate in place, decode QR/OCR, redact sensitive data on device, ask OpenAI-compatible or Ollama AI models, search via SQLite FTS5, and route to Markdown, Webhooks, or Orca AI Agents in seconds.',
+          'hero.ctaDmg': 'Download DMG (v1.0.0 · Apple Silicon)',
+          'hero.ctaRel': 'Releases & SHA-256',
+          'hero.ctaSrc': 'View Source on GitHub',
+          'hero.meta': 'Free &amp; open source · 9.5 MB Apple Silicon DMG · Also available as <a href="https://github.com/KaelZhang321/kaelShot/releases/latest/download/Kael-Shot-1.0.0-arm64.zip">ZIP archive</a>',
+          'hero.zoomAria': 'Zoom overview screenshot',
+          'hero.zoom': 'Click to expand',
+          'hero.dlgTitle': 'Kael Shot v1.0 Overview',
+          'hero.dlgDesc': 'All-in-One capture canvas with dual toolbars, OpenAI-compatible & Ollama AI Vision Workspace, and chained After-Capture Pipelines.',
+          'm1.val': '14 Packages',
+          'm1.label': 'Modular pure Swift 6 architecture',
+          'm2.val': '100% Local-First',
+          'm2.label': 'Zero-upload OCR, QR & redaction',
+          'm3.val': 'FTS5 Search',
+          'm3.label': 'Search OCR text, URLs, summaries & tags',
+          'm4.val': '94 Test Files',
+          'm4.label': 'Privacy, AI, FTS5, stitching & plugins',
+          'feat.tag': 'Core Capabilities',
+          'feat.h2': 'Six pillars from capture to understanding and automation',
+          'feat.sub': 'Local-first with zero telemetry: core recognition and privacy redaction run entirely on device. Cloud AI is strictly opt-in with optional auto-redaction before upload.',
+          'f1.title': 'All-in-One Capture & Dual Toolbars',
+          'f1.desc': 'Translucent black mask with an indigo/white high-contrast border. Customize and reorder the bottom action bar while annotating from the right rail — zero background jitter and all drawn shapes track selection drags seamlessly.',
+          'f1.c1': 'In-Place Edit', 'f1.c2': 'ScrollSnap Stitch', 'f1.c3': 'Custom Order', 'f1.c4': '11×11 Eyedropper',
+          'f2.title': 'Quick Access Overlay & QR Decoder',
+          'f2.desc': 'A frosted glass card appears instantly after capture with drag-to-app export, pin lock, and single-key shortcuts (<code>C/S/E/T/R/B/A/P/D</code>). Built-in Apple Vision decodes QR codes and barcodes locally to copy or open links in one click.',
+          'f2.c1': 'Single-Key Flow', 'f2.c2': 'QR / Barcodes', 'f2.c3': 'Drag & Drop', 'f2.c4': 'Desktop Pin',
+          'f3.title': 'AI Vision Workspace (OpenAI / Ollama)',
+          'f3.desc': 'Native streaming SSE multimodal sidebar compatible with OpenAI, OpenRouter, DeepSeek, Qwen, and local Ollama. Includes 7 built-in presets plus custom prompt CRUD, Markdown export, history summary saving, and Send to Plugin.',
+          'f3.c1': 'SSE Streaming', 'f3.c2': 'Custom Prompts', 'f3.c3': 'Keychain Keys', 'f3.c4': 'Pre-Upload Redact',
+          'f4.title': '100% On-Device Privacy Redaction',
+          'f4.desc': 'Powered by Apple Vision and offline regex to detect phone numbers, emails, national IDs, bank cards, IPv4 / IPv6, API keys / JWTs, faces / avatars, and custom keyword blocklists. Generates non-destructive layers you can tweak or delete.',
+          'f4.c1': 'Zero Upload', 'f4.c2': 'IPv4 / IPv6', 'f4.c3': 'API Keys / JWT', 'f4.c4': 'Custom Keywords',
+          'f5.title': 'SQLite FTS5 Searchable Library',
+          'f5.desc': 'Turn scattered screenshots into a searchable knowledge base. Captures active browser webpage URLs (Safari, Chrome, Arc, Edge, Brave), indexes OCR text in the background, and supports tags, folders, trash, batch plugins, link revocation, and thumbnail compaction.',
+          'f5.c1': 'FTS5 Full-Text', 'f5.c2': 'Source URL', 'f5.c3': 'Multi-Tags', 'f5.c4': 'Storage Trim',
+          'f6.title': 'Workflows & PluginKit / Orca',
+          'f6.desc': 'Build, reorder, and clipboard-test multi-step pipelines (Redact → OCR → AI Prompt → Append Obsidian Markdown → Webhook POST → Orca Agent). Bind any workflow to its own global shortcut or pin it directly to the capture bar.',
+          'f6.c1': 'Append Markdown', 'f6.c2': 'Webhooks', 'f6.c3': 'Global Hotkeys', 'f6.c4': 'Orca Plugin',
+          'shots.tag': 'Interface Gallery',
+          'shots.h2': 'Native macOS visuals & interactions',
+          'shots.sub': 'Click any card to inspect full size — use arrow keys to browse, or click the backdrop / press Esc to close. All previews use sanitized sample data.',
+          's1.title': '1. All-in-One Dual Toolbars', 's1.short': 'Custom bottom bar · In-place annotation · Shapes track drag',
+          's2.title': '2. Quick Access & QR Decoding', 's2.short': 'Single-key flow · Drag to any app · Local QR decoding',
+          's3.title': '3. AI Vision Workspace', 's3.short': 'OpenAI / Ollama · Custom prompts · Send to Plugin',
+          's4.title': '4. Local Privacy Redaction', 's4.short': '8 toggleable categories · Custom keywords · Editable layers',
+          's5.title': '5. FTS5 Searchable History', 's5.short': 'Full-text OCR search · Source URL · Tags & batch actions',
+          's6.title': '6. Workflows & Governance', 's6.short': 'Global hotkeys · Markdown / Webhooks · Thumbnail trim',
+          'arch.tag': 'Modular Swift 6 Architecture',
+          'arch.h2': '14 Swift Packages · 423 native Swift files',
+          'arch.sub': 'Clean separation across capture, annotation, on-device vision, multimodal AI, SQLite storage, and plugin runners — built with Swift 6 strict concurrency checking.',
+          'arch.l1': 'Presentation & App Layer · SwiftUI + AppKit (App/Sources)',
+          'arch.l2': 'Capture, Annotation & Recording Packages (7 Packages)',
+          'arch.l3': 'On-Device Vision & Multimodal AI Packages (3 Packages)',
+          'arch.l4': 'Storage, Cloud & Extensibility Packages (4 Packages)',
+          'arch.n1': 'Dual-toolbar HUD · In-place annotation · Single-key overlay · QR window',
+          'arch.n2': 'Multimodal sidebar · Pipeline editor · Orca plugin integration',
+          'arch.n3': 'FTS5 library · 12 live languages · macOS shortcut conflict checker',
+          'arch.n4': 'ScreenCaptureKit + ScrollSnap 3-column overlap scrolling stitcher',
+          'arch.n5': 'Non-destructive vector layers · Mosaic/blur · Beautify GPU renderer',
+          'arch.n6': 'MP4/GIF capture · System audio + mic · 4-shape camera PiP',
+          'arch.n7': 'Timeline trim · Cursor smoothing · Keystroke HUD · Smart zoom export',
+          'arch.n8': 'Apple Vision offline OCR · PrivacyDetector · BarcodeDetector',
+          'arch.n9': 'OpenAI-compatible SSE client · Local Ollama · Custom prompt templates',
+          'arch.n10': 'Apple native translation & OpenAI-compatible multi-engine adapter',
+          'arch.n11': 'SQLite FTS5 search · Tags · Source URL · Trash · Thumbnail compaction',
+          'arch.n12': 'executable / urlScheme / httpWebhook runners · Rolling inbox',
+          'arch.n13': 'S3 / Cloudflare R2 / Tencent COS / Alibaba OSS & link revocation',
+          'arch.n14': 'Keychain secrets · TCC checks · Workflow models · Automation URLs',
+          'eng.tag': 'Engineering Details',
+          'eng.h2': 'Native craft built for daily macOS speed',
+          'eng.sub': 'From jitter-free Retina selection dragging to persistent local signing that keeps screen-recording permissions intact across rebuilds.',
+          'eng.th1': 'Area', 'eng.th2': 'Implementation', 'eng.th3': 'Outcome',
+          'e1.a': 'Zero-Jitter Selection & Layers', 'e1.b': 'Transparent hit-test canvas + <code>objectOffset = .zero</code> sync on pure drags + <code>acceptsFirstMouse</code>', 'e1.c': 'No distortion while dragging',
+          'e2.a': 'On-Device Privacy Boundary', 'e2.b': 'Apple Vision text/face detection + IPv4/IPv6/API key/custom keyword regex, auto-redacting before AI upload', 'e2.c': 'Zero plaintext leaks',
+          'e3.a': 'ScrollSnap Hybrid Stitcher', 'e3.b': 'Vision registration + 3-column coarse-to-fine overlap verification + backtrack dedup + lazy-load edge refresh', 'e3.c': 'Clean long-page stitching',
+          'e4.a': 'FTS5 Library & Governance', 'e4.b': 'SQLite FTS5 indexing OCR/URL/summaries + browser URL capture + 1-click thumbnail-only compaction', 'e4.c': 'Instant archive search',
+          'e5.a': 'Persistent Local Signing', 'e5.b': '<code>setup-local-signing.sh</code> creates a trusted local identity so CDHash stays bound to TCC permissions', 'e5.c': 'No repeated TCC prompts',
+          'qs.tag': 'Build, Sign & Extend',
+          'qs.h2': 'One-command packaging & Orca plugins',
+          'qs.sub': '100% transparent source — zero bundled API keys, certificates, or analytics. Clone and ship a stably signed DMG in three commands.',
+          'qs.leftTitle': 'Local Signing & Release Build',
+          'qs.req': 'Requires macOS 15.0+, Xcode 16+ (Swift 6), and <code>brew install xcodegen</code>.',
+          'qs.copyBuildAria': 'Copy build commands',
+          'qs.copyGkAria': 'Copy Gatekeeper command',
+          'qs.snippet': 'git clone https://github.com/KaelZhang321/kaelShot.git\ncd kaelShot\n\n# Run once: install local signing cert so TCC permissions persist\n./scripts/setup-local-signing.sh\n\n# Build Release, sign stably, and produce .app, .dmg & .zip\n./scripts/package.sh',
+          'qs.rightTitle': 'Official Plugin & First-Launch Note',
+          'qs.s1': '<strong>Official Orca AI Agent Plugin</strong>: Open <em>Settings → Plugins</em> for 1-click install of <a href="https://github.com/KaelZhang321/kaelshot-plugin-orca" target="_blank" rel="noopener noreferrer">kaelshot-plugin-orca</a> to send screenshots or AI replies straight to Claude, Codex, or Antigravity.',
+          'qs.s2': '<strong>Automation URL Scheme</strong>: Trigger 20+ actions from Raycast, Alfred, or Shortcuts such as <code>kaelshot://grab/all-in-one</code>, <code>kaelshot://grab/ocr</code>, and <code>kaelshot://grab/history</code>.',
+          'qs.s3': '<strong>Unsigned/Unnotarized DMG Note</strong>: After dragging <code>Kael Shot.app</code> into <code>/Applications</code>, if macOS Gatekeeper blocks the first launch, run once:',
+          'sup.tag': 'Support Open Source',
+          'sup.h2': 'MIT-licensed · Free forever, zero paywalls',
+          'sup.sub': 'Kael Shot has no subscriptions, no required accounts, and no tracking SDKs. If it speeds up your daily macOS capture and AI workflow, star the repository on GitHub or buy the author a coffee on Afdian.',
+          'sup.afdian': 'Support on Afdian',
+          'sup.star': 'Star on GitHub',
+          'foot.copy': '<strong>Kael Shot</strong> · MIT License · Native Swift 6 macOS smart screenshot &amp; workflow workstation.',
+          'foot.rel': 'Download DMG (Releases)',
+          'foot.sponsor': 'Sponsor',
+          'foot.orca': 'Orca Plugin',
+          'foot.credits': 'Third-Party Notices',
+          'dlg.prev': 'Previous screenshot',
+          'dlg.next': 'Next screenshot',
+          'dlg.close': 'Close preview'
+        },
+        zh: {
+          title: 'Kael Shot v1.0 — 原生 macOS 智能截图、本地隐私打码 × AI 视觉助手与工作流工作台',
+          description: 'Kael Shot 是一款开源原生 macOS（Swift 6）智能截图效率工作台：All-in-One 双工具栏与原位标注、Quick Access 单键浮层、本地 Vision 二维码/OCR/一键隐私打码、OpenAI 兼容 & Ollama 多模态 AI 截图助手、SQLite FTS5 全文搜图历史库、链式工作流与 PluginKit / Orca 插件生态。',
+          copied: '已复制',
+          copyFailed: '复制失败',
+          skip: '跳至正文内容',
+          'nav.aria': '主导航',
+          'nav.features': '核心特性',
+          'nav.screenshots': '界面预览',
+          'nav.architecture': '模块化架构',
+          'nav.engineering': '工程亮点',
+          'nav.quickstart': '构建与插件',
+          'nav.download': '下载 DMG',
+          'lang.aria': '切换语言',
+          'theme.title': '切换浅色/深色主题',
+          'theme.toLight': '切换到浅色主题',
+          'theme.toDark': '切换到深色主题',
+          'hero.eyebrow': 'macOS 15.0 – 27+ · Swift 6 · SwiftUI & AppKit · 14 Swift Packages · MIT 协议',
+          'hero.h1a': '不只是截图软件，',
+          'hero.h1b': '原生 macOS 智能信息处理工作台',
+          'hero.sub': '专为开发者、设计师与知识工作者打造的开源本地优先效率工具：按下快捷键后几秒钟内完成原位标注、本地 Vision 二维码/OCR/一键隐私打码、OpenAI 兼容 & Ollama 多模态 AI 问答、SQLite FTS5 全文搜图，并一键投递到 Markdown、Webhook 或 Orca AI Agent。',
+          'hero.ctaDmg': '直接下载 DMG (v1.0.0 · Apple Silicon)',
+          'hero.ctaRel': 'Releases 与 SHA-256',
+          'hero.ctaSrc': 'GitHub 源码',
+          'hero.meta': '永久免费开源 · 9.5 MB Apple Silicon DMG · 同时提供 <a href="https://github.com/KaelZhang321/kaelShot/releases/latest/download/Kael-Shot-1.0.0-arm64.zip">ZIP 绿色压缩包</a>',
+          'hero.zoomAria': '放大查看全景预览图',
+          'hero.zoom': '点击查看大图',
+          'hero.dlgTitle': 'Kael Shot v1.0 全景预览',
+          'hero.dlgDesc': 'All-in-One 全能截图双工具栏、OpenAI 兼容 / Ollama 多模态 AI 视觉工作区与链式自动化工作流。',
+          'm1.val': '14 Packages',
+          'm1.label': '纯 Swift 6 独立模块化架构',
+          'm2.val': '100% 本地优先',
+          'm2.label': 'Vision OCR / 二维码 / 隐私打码零上传',
+          'm3.val': 'FTS5 全文搜图',
+          'm3.label': '按图内文字、网页 URL、摘要与标签秒搜',
+          'm4.val': '94 Test Files',
+          'm4.label': '覆盖隐私 / AI / FTS5 / 拼接 / 插件',
+          'feat.tag': '核心能力',
+          'feat.h2': '六大核心能力，打通「截图 → 理解 → 脱敏 → 自动化」闭环',
+          'feat.sub': '坚持本地优先与零追踪原则：所有基础识别与隐私打码在端侧原生完成，云端 AI 仅按需显式触发并支持上传前自动脱敏。',
+          'f1.title': 'All-in-One 全能截图与双工具栏',
+          'f1.desc': '透明黑色遮罩 + 紫白双层高对比选区边框，支持自定义排序的底部高频功能栏与右侧矢量标注栏；拖拽选区时背景零抖动，且已绘直线、矩形、椭圆、文字标注随选区同步移动。',
+          'f1.c1': '原位标注', 'f1.c2': 'ScrollSnap 长截图', 'f1.c3': '自定义排序', 'f1.c4': '11×11 取色器',
+          'f2.title': 'Quick Access 浮层 & 二维码秒解',
+          'f2.desc': '截图后即刻出现半透明玻璃浮层，支持拖拽直发外部应用、常驻锁定、全键盘单键速控（<code>C/S/E/T/R/B/A/P/D</code>），并内置 Apple Vision 本地二维码/条码自动识别与一键打开链接。',
+          'f2.c1': '单键极速流', 'f2.c2': '二维码解析', 'f2.c3': '拖拽直发', 'f2.c4': '悬浮贴图 Pin',
+          'f3.title': 'AI 截图助手（OpenAI 兼容 / Ollama）',
+          'f3.desc': '原生流式 SSE 多模态侧边工作区，兼容 OpenAI、OpenRouter、DeepSeek、通义与本地 Ollama；内置 7 大预设 + 自定义 Prompt 模板，支持导出 Markdown、写入历史摘要与一键发送到插件。',
+          'f3.c1': 'SSE 流式问答', 'f3.c2': '自定义模板', 'f3.c3': 'Keychain 密钥', 'f3.c4': '上传前打码',
+          'f4.title': '100% 本地一键智能隐私打码',
+          'f4.desc': '基于 Apple Vision + 正则离线识别手机号、邮箱、身份证号、银行卡号、IPv4 / IPv6、API 密钥/JWT、人脸头像与用户自定义敏感词黑名单；生成的非破坏性打码图层可逐项微调或删除。',
+          'f4.c1': '零云端上传', 'f4.c2': 'IPv4 / IPv6', 'f4.c3': 'API 密钥/JWT', 'f4.c4': '自定义敏感词',
+          'f5.title': 'SQLite FTS5 截图信息库',
+          'f5.desc': '把截图从散落图片变成可检索知识库：自动记录浏览器来源网页 URL（Safari / Chrome / Arc / Edge / Brave），后台增量建立 OCR 全文索引，支持多标签、文件夹、回收站、批量插件、云端链接撤销与缩略图瘦身。',
+          'f5.c1': 'FTS5 全文检索', 'f5.c2': '来源网页 URL', 'f5.c3': '多标签筛选', 'f5.c4': '缩略图瘦身',
+          'f6.title': '链式工作流 & PluginKit / Orca 生态',
+          'f6.desc': '支持自由编排、排序与剪贴板试跑多步骤工作流（隐私打码 → OCR → AI 处理 → 追加写入 Obsidian Markdown → Webhook → Orca Agent），每条工作流可绑定独立全局快捷键或固定到截图栏。',
+          'f6.c1': '追加 Markdown', 'f6.c2': 'Webhook 推送', 'f6.c3': '独立快捷键', 'f6.c4': 'Orca 插件',
+          'shots.tag': '界面画廊',
+          'shots.h2': '原生 macOS 视觉与交互预览',
+          'shots.sub': '点击任意界面卡片即可查看大图（支持左右方向键切换、点击遮罩或按 Esc 键轻关闭）。全套展示图均采用脱敏示例内容，零隐私泄露。',
+          's1.title': '1. All-in-One 双工具栏', 's1.short': '自定义排序底部栏 · 原位标注 · 标注随选区同步拖拽',
+          's2.title': '2. Quick Access & 二维码', 's2.short': '全键盘单键速控 · 拖拽直发 · 本地二维码解析',
+          's3.title': '3. AI 截图助手工作区', 's3.short': 'OpenAI 兼容 / Ollama · 自定义模板 · 一键发到插件',
+          's4.title': '4. 本地智能隐私打码', 's4.short': '8 类敏感信息按类开关 · 自定义敏感词 · 非破坏性图层',
+          's5.title': '5. FTS5 截图信息库', 's5.short': '图内全文搜图 · 来源网页 URL · 多标签与批量操作',
+          's6.title': '6. 自动化工作流 & 治理', 's6.short': '独立快捷键 · Markdown / Webhook · 缩略图瘦身',
+          'arch.tag': '模块化架构',
+          'arch.h2': '14 个独立 Swift Package · 423 个原生 Swift 源文件',
+          'arch.sub': '严格隔离采集、标注、端侧视觉、多模态 AI、历史存储与插件执行层，全链路 Swift 6 并发安全校验，启动轻量、响应迅捷。',
+          'arch.l1': 'App 表现层 · SwiftUI + AppKit (App/Sources)',
+          'arch.l2': '采集、标注与录屏引擎 (7 Packages)',
+          'arch.l3': '端侧视觉与多模态 AI (3 Packages)',
+          'arch.l4': '存储、云分享与插件生态 (4 Packages)',
+          'arch.n1': '全能双工具栏 HUD · 原位标注 · 单键浮层 · 二维码结果窗',
+          'arch.n2': '多模态侧边工作区 · 链式工作流编辑器 · Orca 插件协同',
+          'arch.n3': 'FTS5 信息库 · 12 语言实时切换 · 系统快捷键冲突检测',
+          'arch.n4': 'ScreenCaptureKit + ScrollSnap 三列重叠长截图拼接',
+          'arch.n5': '非破坏性矢量图层 · 马赛克/模糊 · Beautify GPU 渲染',
+          'arch.n6': 'MP4/GIF 录制 · 系统音频+麦克风 · 4 形态摄像头 PiP',
+          'arch.n7': '时间线裁剪 · 光标平滑 · 按键可视化 · 智能缩放导出',
+          'arch.n8': 'Apple Vision 离线 OCR · PrivacyDetector 隐私打码 · BarcodeDetector 二维码',
+          'arch.n9': 'OpenAI 兼容多模态 SSE 客户端 · 本地 Ollama · 自定义 Prompt 模板',
+          'arch.n10': 'Apple 原生翻译 & OpenAI 兼容多引擎划词/截图翻译',
+          'arch.n11': 'SQLite FTS5 全文检索 · 标签 · 来源 URL · 回收站 · 缩略图瘦身',
+          'arch.n12': 'executable / urlScheme / httpWebhook 三 runner · 滚动收件箱',
+          'arch.n13': 'S3 / Cloudflare R2 / 腾讯云 COS / 阿里云 OSS 与链接撤销',
+          'arch.n14': 'Keychain 密钥托管 · TCC 权限检查 · 工作流模型 · 自动化 URL',
+          'eng.tag': '工程细节',
+          'eng.h2': '面向高频桌面效率的原生细节打磨',
+          'eng.sub': '从 Retina 零抖动选区、非破坏性图层同步到免重授权限的本地稳定签名，处处针对真实 macOS 痛点设计。',
+          'eng.th1': '工程维度', 'eng.th2': '核心实现方案', 'eng.th3': '体验收益',
+          'e1.a': '零抖动选区与标注跟随', 'e1.b': '透明点击测试画布 + 选区纯平移 <code>objectOffset = .zero</code> 坐标同步 + <code>acceptsFirstMouse</code>', 'e1.c': '移动选区画面零形变',
+          'e2.a': '端侧隐私防线', 'e2.b': 'Apple Vision 文本/人脸检测 + IPv4/IPv6/API Key/自定义敏感词正则，上传 AI 前强制本地脱敏', 'e2.c': '敏感信息零明文外泄',
+          'e3.a': 'ScrollSnap 混合长截图', 'e3.b': 'Vision 配准 + 三列粗到细像素重叠校验 + 向上回滚防重复 + 懒加载底边刷新补帧', 'e3.c': '固定顶栏/长网页精准拼接',
+          'e4.a': 'FTS5 信息库与治理', 'e4.b': 'SQLite FTS5 索引 OCR/URL/摘要 + AppleScript 无侵入读取浏览器 URL + 一键缩略图瘦身', 'e4.c': '海量截图毫秒级检索',
+          'e5.a': '免反复授权签名脚本', 'e5.b': '内置 <code>setup-local-signing.sh</code> 创建持久自签名身份，固定 CDHash 绑定 TCC 权限', 'e5.c': '自编译更新无需重开录屏权限',
+          'qs.tag': '构建与扩展',
+          'qs.h2': '本地一键打包与 Orca 插件生态',
+          'qs.sub': '源码完全透明，不包含任何内置 API Key、证书或遥测脚本。克隆仓库后 3 条命令即可完成稳定签名与 DMG 打包。',
+          'qs.leftTitle': '本地稳定签名与 Release 打包',
+          'qs.req': '需要 macOS 15.0+、Xcode 16+（Swift 6）与 <code>brew install xcodegen</code>。',
+          'qs.copyBuildAria': '复制构建命令',
+          'qs.copyGkAria': '复制 Gatekeeper 解锁命令',
+          'qs.snippet': 'git clone https://github.com/KaelZhang321/kaelShot.git\ncd kaelShot\n\n# 仅需执行一次：安装本地稳定证书，避免更新后重复授予屏幕录制权限\n./scripts/setup-local-signing.sh\n\n# 一键构建 Release、稳定签名并生成 DMG / ZIP\n./scripts/package.sh',
+          'qs.rightTitle': '官方插件与首次打开提示',
+          'qs.s1': '<strong>官方 Orca AI Agent 插件</strong>：进入「设置 → 插件」一键安装 <a href="https://github.com/KaelZhang321/kaelshot-plugin-orca" target="_blank" rel="noopener noreferrer">kaelshot-plugin-orca</a>，截图或 AI 回复可直连 Claude / Codex / Antigravity。',
+          'qs.s2': '<strong>自动化 URL 协议</strong>：在设置开启后可通过 Raycast / Alfred / Shortcuts 调用 <code>kaelshot://grab/all-in-one</code>、<code>kaelshot://grab/ocr</code>、<code>kaelshot://grab/history</code> 等 20+ 指令。',
+          'qs.s3': '<strong>首次下载 DMG 提示</strong>：开源分发版未经付费公证，将 <code>Kael Shot.app</code> 拖入 <code>/Applications</code> 后如遇 Gatekeeper 拦截，在终端执行一次：',
+          'sup.tag': '支持开源',
+          'sup.h2': 'MIT 永久免费开源 · 零广告零付费墙',
+          'sup.sub': 'Kael Shot 遵循 MIT 协议完全开源，没有任何订阅墙、账号强制登录或统计埋点。如果它显著提升了你的 macOS 日常截图与 AI 工作流效率，欢迎点亮 GitHub Star，或在爱发电（支持微信 / 支付宝）请作者喝杯咖啡！',
+          'sup.afdian': '爱发电支持作者',
+          'sup.star': '前往 GitHub 点亮 Star',
+          'foot.copy': '<strong>Kael Shot</strong> · MIT License 开源发布 · 原生 Swift 6 macOS 智能截图与工作流工作台。',
+          'foot.rel': '下载 DMG (Releases)',
+          'foot.sponsor': '赞助支持',
+          'foot.orca': 'Orca 官方插件',
+          'foot.credits': '开源致谢',
+          'dlg.prev': '上一张截图',
+          'dlg.next': '下一张截图',
+          'dlg.close': '关闭预览'
         }
+      };
+
+      const SHOTS = [
+        {
+          en: {
+            src: 'screenshots/en/01-capture-hud.png',
+            title: '1. All-in-One Capture & Dual Toolbars',
+            desc: 'Translucent black mask with an indigo/white border. The right vector rail and customizable bottom action bar work together, and every drawn annotation moves in sync when dragging the selection.'
+          },
+          zh: {
+            src: 'screenshots/01-capture-hud.png',
+            title: '1. All-in-One 全能截图与双工具栏',
+            desc: '透明黑色遮罩与品牌紫/白双层选区边框，右侧矢量标注栏与可自定义排序的底部高频操作栏协同工作；所有已绘标注在拖拽选区时同步跟随移动。'
+          }
+        },
+        {
+          en: {
+            src: 'screenshots/en/02-quick-access-qr.png',
+            title: '2. Quick Access Overlay & QR Decoding',
+            desc: 'Frosted glass card pops up immediately after capture with pin lock, drag-to-app export, 9 single-key shortcuts, and on-device Apple Vision QR/barcode decoding.'
+          },
+          zh: {
+            src: 'screenshots/02-quick-access-qr.png',
+            title: '2. Quick Access 浮层与二维码自动识别',
+            desc: '截图后即刻显示玻璃拟态悬浮卡片，支持常驻锁定、拖拽到外部应用、9 个单键快捷键以及本地 Apple Vision 二维码/条码自动解析。'
+          }
+        },
+        {
+          en: {
+            src: 'screenshots/en/03-ai-assistant.png',
+            title: '3. AI Vision Workspace',
+            desc: 'OpenAI-compatible & local Ollama streaming sidebar with 7 built-in presets, custom prompt CRUD, automatic pre-upload privacy redaction, and 1-click Markdown export or Send to Plugin.'
+          },
+          zh: {
+            src: 'screenshots/03-ai-assistant.png',
+            title: '3. AI 截图助手与多模态工作区',
+            desc: 'OpenAI 兼容协议 + 本地 Ollama，支持 7 大内置模板与用户自定义 Prompt CRUD、上传前自动本地隐私打码，以及每条回复一键导出 Markdown / 写入历史 / 发送到 Orca 插件。'
+          }
+        },
+        {
+          en: {
+            src: 'screenshots/en/04-privacy-redact.png',
+            title: '4. On-Device Smart Privacy Redaction',
+            desc: '100% local Apple Vision and regex detection covering phone numbers, emails, national IDs, bank cards, IPv4/IPv6, API keys/JWTs, faces/avatars, and custom keyword blocklists.'
+          },
+          zh: {
+            src: 'screenshots/04-privacy-redact.png',
+            title: '4. 本地一键智能隐私打码',
+            desc: '100% 端侧 Apple Vision 与正则检测：手机号、邮箱、身份证号、银行卡号、IPv4/IPv6、API 密钥/JWT、人脸头像与自定义敏感词黑名单，各类别可独立勾选。'
+          }
+        },
+        {
+          en: {
+            src: 'screenshots/en/05-history-fts5.png',
+            title: '5. SQLite FTS5 Searchable History',
+            desc: 'Search by OCR text, browser source webpage URL, AI summary, tags, and annotation state. Includes batch move to folder, PDF merge, plugin execution, and cloud link revocation.'
+          },
+          zh: {
+            src: 'screenshots/05-history-fts5.png',
+            title: '5. 截图信息库（SQLite FTS5 全文检索）',
+            desc: '按图内 OCR 文字、浏览器来源 URL、AI 摘要、多标签与是否已标注筛选；支持批量移入文件夹、合并 PDF、运行插件及撤销云端分享链接。'
+          }
+        },
+        {
+          en: {
+            src: 'screenshots/en/06-workflows-plugins.png',
+            title: '6. Automated Workflows & Storage Governance',
+            desc: 'Visually edit, reorder, and clipboard-test chained pipelines (append Markdown, Webhook POST, Orca plugin), alongside OCR index backfill, retention cleanup, and thumbnail-only compaction.'
+          },
+          zh: {
+            src: 'screenshots/06-workflows-plugins.png',
+            title: '6. 自动化工作流、Webhook 与存储治理',
+            desc: '可视化编排与剪贴板试跑链式工作流（追加 Markdown、飞书/钉钉 Webhook、Orca 插件），配套历史 OCR 索引补建、按天数清理与原图瘦身。'
+          }
+        }
+      ];
+
+      let currentLang = 'en';
+      let activeShotIndex = null; // null = hero, 0..5 = gallery
+
+      const heroImg = document.getElementById('heroBannerImg');
+      const shotCards = Array.from(document.querySelectorAll('.shot-card'));
+      const langButtons = Array.from(document.querySelectorAll('[data-set-lang]'));
+      const dialog = document.getElementById('shotDialog');
+      const titleEl = document.getElementById('shotTitle');
+      const counterEl = document.getElementById('shotCounter');
+      const imgEl = document.getElementById('shotPreviewImg');
+      const capEl = document.getElementById('shotCaption');
+      const prevBtn = document.getElementById('shotPrev');
+      const nextBtn = document.getElementById('shotNext');
+      const descMeta = document.querySelector('meta[name="description"]');
+
+      function renderDialog() {
+        const dict = I18N[currentLang];
+        if (activeShotIndex === null) {
+          const isZh = currentLang === 'zh';
+          titleEl.textContent = dict['hero.dlgTitle'];
+          imgEl.src = isZh ? heroImg.dataset.srcZh : heroImg.dataset.srcEn;
+          imgEl.alt = isZh ? heroImg.dataset.altZh : heroImg.dataset.altEn;
+          imgEl.width = 3040;
+          imgEl.height = 1400;
+          capEl.textContent = dict['hero.dlgDesc'];
+          counterEl.style.display = 'none';
+          prevBtn.style.display = 'none';
+          nextBtn.style.display = 'none';
+        } else {
+          const item = SHOTS[activeShotIndex][currentLang];
+          titleEl.textContent = item.title;
+          imgEl.src = item.src;
+          imgEl.alt = item.title;
+          imgEl.width = 1920;
+          imgEl.height = 1200;
+          capEl.textContent = item.desc;
+          counterEl.textContent = `${activeShotIndex + 1} / ${SHOTS.length}`;
+          counterEl.style.display = '';
+          prevBtn.style.display = '';
+          nextBtn.style.display = '';
+        }
+      }
+
+      function applyLang(lang, persist = false) {
+        currentLang = lang === 'zh' ? 'zh' : 'en';
+        const dict = I18N[currentLang];
+        document.documentElement.lang = currentLang === 'zh' ? 'zh-CN' : 'en';
+        document.title = dict.title;
+        if (descMeta) descMeta.content = dict.description;
+
+        document.querySelectorAll('[data-i18n]').forEach((el) => {
+          const key = el.getAttribute('data-i18n');
+          if (key in dict) el.textContent = dict[key];
+        });
+        document.querySelectorAll('[data-i18n-html]').forEach((el) => {
+          const key = el.getAttribute('data-i18n-html');
+          if (key in dict) el.innerHTML = dict[key];
+        });
+        document.querySelectorAll('[data-i18n-aria]').forEach((el) => {
+          const key = el.getAttribute('data-i18n-aria');
+          if (key in dict) el.setAttribute('aria-label', dict[key]);
+        });
+        document.querySelectorAll('[data-i18n-title]').forEach((el) => {
+          const key = el.getAttribute('data-i18n-title');
+          if (key in dict) el.setAttribute('title', dict[key]);
+        });
+
+        // Swap localized hero & gallery screenshots
+        heroImg.src = currentLang === 'zh' ? heroImg.dataset.srcZh : heroImg.dataset.srcEn;
+        heroImg.alt = currentLang === 'zh' ? heroImg.dataset.altZh : heroImg.dataset.altEn;
+        shotCards.forEach((card, idx) => {
+          const img = card.querySelector('img');
+          const item = SHOTS[idx][currentLang];
+          img.src = item.src;
+          img.alt = item.title;
+        });
+
+        langButtons.forEach((btn) => {
+          btn.setAttribute('aria-pressed', String(btn.dataset.setLang === currentLang));
+        });
+
+        if (dialog.open) renderDialog();
+
+        if (persist) {
+          try { localStorage.setItem('kaelshot-lang', currentLang); } catch (_) {}
+          const url = new URL(window.location.href);
+          if (url.searchParams.has('lang')) {
+            url.searchParams.set('lang', currentLang);
+            history.replaceState(null, '', url);
+          }
+        }
+      }
+
+      // Determine initial language: ?lang= param -> stored preference -> default English
+      (() => {
+        const params = new URLSearchParams(window.location.search);
+        const queryLang = params.get('lang');
+        let storedLang = null;
+        try { storedLang = localStorage.getItem('kaelshot-lang'); } catch (_) {}
+        const initial = (queryLang === 'zh' || queryLang === 'en')
+          ? queryLang
+          : (storedLang === 'zh' || storedLang === 'en' ? storedLang : 'en');
+        if (initial !== 'en') applyLang(initial, false);
+      })();
+
+      langButtons.forEach((btn) => {
+        btn.addEventListener('click', () => applyLang(btn.dataset.setLang, true));
       });
 
       window.addEventListener('storage', (e) => {
-        if (e.key === 'color-scheme') {
-          meta.content = e.newValue ?? 'light dark';
+        if (e.key === 'kaelshot-lang' && (e.newValue === 'en' || e.newValue === 'zh')) {
+          applyLang(e.newValue, false);
         }
       });
-    })();
 
-    // 2. Native <dialog closedby="any"> lightbox with mandatory Safari fallback
-    (() => {
-      const dialog = document.getElementById('shotDialog');
-      const titleEl = document.getElementById('shotTitle');
-      const imgEl = document.getElementById('shotPreviewImg');
-      const capEl = document.getElementById('shotCaption');
+      // 2. Two-state dark/light theme toggle following modern color-scheme <meta> pattern
+      (() => {
+        const meta = document.querySelector('meta[name="color-scheme"]');
+        const toggle = document.getElementById('themeToggle');
+        const mql = window.matchMedia('(prefers-color-scheme: dark)');
 
-      document.querySelectorAll('.shot-card').forEach((btn) => {
+        const getStored = () => {
+          try { return localStorage.getItem('color-scheme'); } catch (_) { return null; }
+        };
+        const getSystem = () => (mql.matches ? 'dark' : 'light');
+
+        toggle?.addEventListener('click', () => {
+          const current = getStored() || getSystem();
+          const target = current === 'dark' ? 'light' : 'dark';
+          const sys = getSystem();
+          try {
+            if (target === sys) {
+              localStorage.removeItem('color-scheme');
+              meta.content = 'light dark';
+            } else {
+              localStorage.setItem('color-scheme', target);
+              meta.content = target;
+            }
+          } catch (_) {
+            meta.content = target;
+          }
+        });
+
+        window.addEventListener('storage', (e) => {
+          if (e.key === 'color-scheme') {
+            meta.content = e.newValue ?? 'light dark';
+          }
+        });
+      })();
+
+      // 3. Native <dialog closedby="any"> lightbox with gallery navigation & Safari fallback
+      document.getElementById('heroZoomBtn')?.addEventListener('click', () => {
+        activeShotIndex = null;
+        renderDialog();
+        dialog.showModal();
+      });
+
+      shotCards.forEach((btn, idx) => {
         btn.addEventListener('click', () => {
-          titleEl.textContent = btn.dataset.title || '界面预览';
-          imgEl.src = btn.dataset.src;
-          imgEl.alt = btn.dataset.title || '界面预览';
-          capEl.textContent = btn.dataset.desc || '';
+          activeShotIndex = idx;
+          renderDialog();
           dialog.showModal();
         });
+      });
+
+      const stepShot = (delta) => {
+        if (activeShotIndex === null) return;
+        activeShotIndex = (activeShotIndex + delta + SHOTS.length) % SHOTS.length;
+        renderDialog();
+      };
+      prevBtn?.addEventListener('click', () => stepShot(-1));
+      nextBtn?.addEventListener('click', () => stepShot(1));
+
+      dialog.addEventListener('keydown', (event) => {
+        if (activeShotIndex === null) return;
+        if (event.key === 'ArrowLeft') { event.preventDefault(); stepShot(-1); }
+        else if (event.key === 'ArrowRight') { event.preventDefault(); stepShot(1); }
       });
 
       if (!('closedBy' in HTMLDialogElement.prototype)) {
@@ -1126,6 +1941,54 @@ cd kaelShot
             event.clientX <= rect.left + rect.width
           );
           if (!inBox) dialog.close();
+        });
+      }
+
+      // 4. Accessible Copy Buttons via Invoker Commands (command + commandfor) with fallback
+      const timers = new WeakMap();
+      let lastMessage = '';
+
+      function report(button, ok) {
+        const tip = button.nextElementSibling;
+        clearTimeout(timers.get(button));
+        button.removeAttribute('data-copied');
+        button.removeAttribute('data-failed');
+        let message = ok ? I18N[currentLang].copied : I18N[currentLang].copyFailed;
+        if (message === lastMessage) message += '\u00A0';
+        lastMessage = message;
+        tip.textContent = '';
+        void button.offsetWidth;
+        button.setAttribute(ok ? 'data-copied' : 'data-failed', '');
+        requestAnimationFrame(() => { tip.textContent = message; });
+        timers.set(button, setTimeout(() => {
+          button.removeAttribute('data-copied');
+          button.removeAttribute('data-failed');
+          tip.textContent = '';
+        }, 2000));
+      }
+
+      async function copy(button, target) {
+        const text = target.matches('input, textarea') ? target.value : target.innerText.trim();
+        if (!text) return;
+        try {
+          await navigator.clipboard.writeText(text);
+          report(button, true);
+        } catch {
+          report(button, false);
+        }
+      }
+
+      if ('CommandEvent' in window) {
+        document.addEventListener('command', (event) => {
+          if (event.command === '--copy') copy(event.source, event.target);
+        }, true);
+      } else {
+        document.addEventListener('click', (event) => {
+          if (event.defaultPrevented) return;
+          const button = event.target.closest('button[command="--copy"]');
+          if (!button) return;
+          const target = document.getElementById(button.getAttribute('commandfor'));
+          if (target) copy(button, target);
         });
       }
     })();
