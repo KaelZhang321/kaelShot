@@ -1,0 +1,9 @@
+# Kael Shot
+
+> An open-source, local-first screenshot and vision workstation for macOS.
+
+Kael Shot supports capture and in-place annotation, on-device OCR and QR recognition, local privacy redaction, optional OpenAI-compatible or Ollama AI assistance, SQLite FTS5 search, and chained workflows and plugins.
+
+## Official links
+- [Website](https://kaelzhang321.github.io/kaelShot/): Features, screenshots, and build instructions.
+- [Source repository](https://github.com/KaelZhang321/kaelShot): Official project source.
