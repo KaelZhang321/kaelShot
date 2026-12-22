@@ -51,6 +51,7 @@ final class QuickAccessWindow: NSPanel {
         screen: NSScreen?,
         shareCoordinator: ShareCoordinator?,
         autoUpload: Bool,
+        wasAutoCopied: Bool = false,
         enabledPlugins: [InstalledPlugin] = [],
         enabledWorkflows: [CaptureWorkflow] = []
     ) {
@@ -126,6 +127,7 @@ final class QuickAccessWindow: NSPanel {
             targetLanguageDisplay: targetDisplay,
             shareCoordinator: shareCoordinator,
             autoUpload: autoUpload,
+            wasAutoCopied: wasAutoCopied,
             enabledPlugins: enabledPlugins,
             enabledWorkflows: enabledWorkflows,
             onUploadSucceeded: { [weak self] url in self?.onUploadSucceeded?(url) },

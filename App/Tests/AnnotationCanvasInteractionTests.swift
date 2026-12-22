@@ -247,6 +247,39 @@ final class AnnotationCanvasInteractionTests: XCTestCase {
         XCTAssertEqual(document.selectedObjectID, rect.id)
     }
 
+    func testDoubleClickConfirmOnCanvasRespectsTextEditAndTools() throws {
+        let (view, document) = makeCanvas(tool: .arrow)
+        var confirmCount = 0
+        view.onDoubleClickConfirm = { confirmCount += 1 }
+
+        // Double-click in default Arrow tool triggers confirm without creating a shape.
+        let emptyPoint = NSPoint(x: 300, y: 300)
+        view.mouseDown(with: mouseEvent(.leftMouseDown, at: emptyPoint, clickCount: 2))
+        view.mouseUp(with: mouseEvent(.leftMouseUp, at: emptyPoint, clickCount: 2))
+        XCTAssertEqual(confirmCount, 1)
+        XCTAssertTrue(document.objects.isEmpty)
+
+        // In Select mode, double-clicking a TextObject still enters inline text editing.
+        let text = TextObject(text: "Hello", origin: CGPoint(x: 100, y: 120), boxSize: CGSize(width: 140, height: 50))
+        document.addObject(text)
+        document.clearSelection()
+        view.currentTool = .select
+        view.mouseDown(with: mouseEvent(.leftMouseDown, at: NSPoint(x: 140, y: 460), clickCount: 2))
+        XCTAssertTrue(view.isEditingText)
+        XCTAssertEqual(confirmCount, 1)
+
+        // Commit text, then double-click empty canvas in Select mode -> triggers confirm.
+        view.commitTextEditingIfNeeded()
+        XCTAssertFalse(view.isEditingText)
+        view.mouseDown(with: mouseEvent(.leftMouseDown, at: emptyPoint, clickCount: 2))
+        XCTAssertEqual(confirmCount, 2)
+
+        // Counter and Text tools do NOT trigger double-click confirm.
+        view.currentTool = .counter
+        view.mouseDown(with: mouseEvent(.leftMouseDown, at: emptyPoint, clickCount: 2))
+        XCTAssertEqual(confirmCount, 2)
+    }
+
     func testFullEditorKeepsTextToolActiveAcrossMultipleLabelsAndNextSession() throws {
         let previousTool = UserDefaults.standard.object(forKey: "annotationLastTool")
         UserDefaults.standard.set(AnnotationTool.arrow.rawValue, forKey: "annotationLastTool")

@@ -582,6 +582,36 @@ final class CaptureOverlayInteractionTests: XCTestCase {
         XCTAssertFalse(view.wantsMouseEvents(at: body))
     }
 
+    func testAllInOneDoubleClickInsideSelectionCopiesAndOutsideOrResizeDoesNot() throws {
+        let (view, _) = makeAllInOneOverlayView(activePreset: .freeform)
+        var copyCount = 0
+        view.onDoubleClickCopy = { copyCount += 1 }
+
+        // Double-click inside selection body triggers copy.
+        let body = NSPoint(x: 350, y: 260)
+        view.mouseDown(with: try makeMouseEvent(.leftMouseDown, at: body, clickCount: 2))
+        view.mouseUp(with: try makeMouseEvent(.leftMouseUp, at: body, clickCount: 2))
+        XCTAssertEqual(copyCount, 1)
+
+        // Double-click outside selection does NOT copy.
+        let outside = NSPoint(x: 50, y: 50)
+        view.mouseDown(with: try makeMouseEvent(.leftMouseDown, at: outside, clickCount: 2))
+        view.mouseUp(with: try makeMouseEvent(.leftMouseUp, at: outside, clickCount: 2))
+        XCTAssertEqual(copyCount, 1)
+
+        // Double-click on a corner resize handle does NOT copy.
+        let topRight = NSPoint(x: 500, y: 360)
+        view.mouseDown(with: try makeMouseEvent(.leftMouseDown, at: topRight, clickCount: 2))
+        view.mouseUp(with: try makeMouseEvent(.leftMouseUp, at: topRight, clickCount: 2))
+        XCTAssertEqual(copyCount, 1)
+
+        // Double-click while Space is held does NOT copy.
+        view.isSpaceHeld = true
+        view.mouseDown(with: try makeMouseEvent(.leftMouseDown, at: body, clickCount: 2))
+        view.mouseUp(with: try makeMouseEvent(.leftMouseUp, at: body, clickCount: 2))
+        XCTAssertEqual(copyCount, 1)
+    }
+
     /// Hosts the all-in-one selection overlay and records every live preview it
     /// publishes, which is how the window observes selection changes.
     private func makeAllInOneOverlayView(
@@ -616,7 +646,8 @@ final class CaptureOverlayInteractionTests: XCTestCase {
     private func makeMouseEvent(
         _ type: NSEvent.EventType,
         at location: NSPoint,
-        modifierFlags: NSEvent.ModifierFlags = []
+        modifierFlags: NSEvent.ModifierFlags = [],
+        clickCount: Int = 1
     ) throws -> NSEvent {
         try XCTUnwrap(NSEvent.mouseEvent(
             with: type,
@@ -626,7 +657,7 @@ final class CaptureOverlayInteractionTests: XCTestCase {
             windowNumber: 0,
             context: nil,
             eventNumber: 0,
-            clickCount: 1,
+            clickCount: clickCount,
             pressure: 1
         ))
     }

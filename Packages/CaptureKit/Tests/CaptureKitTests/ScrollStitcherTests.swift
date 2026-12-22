@@ -177,6 +177,68 @@ struct ScrollStitcherTests {
         #expect(result == nil)
     }
 
+    @Test("Switching from manual to auto-scroll live emits scroll events and stitches cleanly")
+    func liveModeSwitchFromManualToAutoEmitsScrollEventsAndStitches() async throws {
+        let frame1 = makeFrame(rowsTopToBottom: Array(repeating: .red, count: 40) + Array(repeating: .orange, count: 40) + Array(repeating: .yellow, count: 20))
+        let frame2 = makeFrame(rowsTopToBottom: Array(repeating: .orange, count: 40) + Array(repeating: .yellow, count: 20) + Array(repeating: .green, count: 40))
+
+        final class MockState: @unchecked Sendable {
+            private let lock = NSLock()
+            private let frames: [CGImage]
+            private var index = 0
+            private(set) var scrollEventsCount = 0
+
+            init(frames: [CGImage]) { self.frames = frames }
+
+            func nextFrame() -> CGImage {
+                lock.lock()
+                defer { lock.unlock() }
+                let clamped = min(index, frames.count - 1)
+                let frame = frames[clamped]
+                if index < frames.count - 1 { index += 1 }
+                return frame
+            }
+
+            func recordScroll() {
+                lock.lock()
+                defer { lock.unlock() }
+                scrollEventsCount += 1
+            }
+        }
+
+        let state = MockState(frames: [frame1, frame2])
+        let config = ScrollCaptureConfig(
+            captureRect: CGRect(x: 0, y: 0, width: 32, height: 100),
+            displayID: CGMainDisplayID(),
+            mode: .manual,
+            autoScrollStepPixels: 120,
+            autoScrollIdleFrameLimit: 2
+        )
+
+        struct FixedStepEstimator: ScrollVerticalOffsetEstimating {
+            func estimate(from earlier: CGImage, to later: CGImage) -> ScrollOffsetEstimate? {
+                ScrollOffsetEstimate(verticalOffset: 40, confidence: 1, source: .pixelOverlap)
+            }
+        }
+
+        let controller = ScrollCaptureController(
+            config: config,
+            offsetEstimator: FixedStepEstimator(),
+            frameProvider: { state.nextFrame() },
+            autoScrollEmitter: { _, _ in state.recordScroll() },
+            autoScrollDelay: .milliseconds(5)
+        )
+
+        let stitched = try #require(await controller.runCaptureLoop { progress in
+            if progress.frameCount == 1 {
+                controller.setMode(.auto)
+            }
+        })
+        #expect(controller.currentMode == .auto)
+        #expect(stitched.height == 140)
+        #expect(state.scrollEventsCount >= 2)
+    }
+
     private enum RowColor: Equatable {
         case red, orange, yellow, green, cyan, blue, purple, white
 

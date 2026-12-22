@@ -18,11 +18,11 @@
 
 <br/>
 
-<img src="docs/screenshots/hero-banner.png" alt="Kael Shot v1.0 Overview" width="100%" />
+<img src="docs/screenshots/hero-banner.png" alt="Kael Shot v1.1 Overview" width="100%" />
 
 <br/>
 
-**[⬇️ 直接下载最新 DMG（v1.0.0 · Apple Silicon）](https://github.com/KaelZhang321/kaelShot/releases/latest/download/Kael-Shot-1.0.0-arm64.dmg)** &nbsp;·&nbsp; **[📦 前往 Releases 页面](https://github.com/KaelZhang321/kaelShot/releases/latest)** &nbsp;·&nbsp; **[🌐 访问项目官网](https://kaelzhang321.github.io/kaelShot/)** &nbsp;·&nbsp; **[❤️ 爱发电赞助](https://ifdian.net/a/kaelzhang)**
+**[⬇️ 直接下载最新 DMG（v1.1.0 · Apple Silicon）](https://github.com/KaelZhang321/kaelShot/releases/latest/download/Kael-Shot-1.1.0-arm64.dmg)** &nbsp;·&nbsp; **[📦 前往 Releases 页面](https://github.com/KaelZhang321/kaelShot/releases/latest)** &nbsp;·&nbsp; **[🌐 访问项目官网](https://kaelzhang321.github.io/kaelShot/)** &nbsp;·&nbsp; **[❤️ 爱发电赞助](https://ifdian.net/a/kaelzhang)**
 
 </div>
 
@@ -32,7 +32,7 @@
 
 | 版本 | 架构 | 最低系统 | 下载链接 |
 | :--- | :--- | :--- | :--- |
-| **v1.0.0 (Latest)** | `arm64` (Apple Silicon) | macOS 15.0+ (已验证至 macOS 27) | **[⬇️ Kael-Shot-1.0.0-arm64.dmg](https://github.com/KaelZhang321/kaelShot/releases/latest/download/Kael-Shot-1.0.0-arm64.dmg)** · [ZIP 绿色包](https://github.com/KaelZhang321/kaelShot/releases/latest/download/Kael-Shot-1.0.0-arm64.zip) · [全部版本 & SHA-256 校验](https://github.com/KaelZhang321/kaelShot/releases/latest) |
+| **v1.1.0 (Latest)** | `arm64` (Apple Silicon) | macOS 15.0+ (已验证至 macOS 27) | **[⬇️ Kael-Shot-1.1.0-arm64.dmg](https://github.com/KaelZhang321/kaelShot/releases/latest/download/Kael-Shot-1.1.0-arm64.dmg)** · [ZIP 绿色包](https://github.com/KaelZhang321/kaelShot/releases/latest/download/Kael-Shot-1.1.0-arm64.zip) · [全部版本 & SHA-256 校验](https://github.com/KaelZhang321/kaelShot/releases/latest) |
 
 > **安装提示**：开源分发包未经过付费 Apple Developer 公证（Notarization）。若首次打开提示“无法验证开发者”或“文件已损坏”，将 `Kael Shot.app` 拖入 `/Applications` 后在终端执行一次：
 > ```bash
@@ -124,10 +124,10 @@ flowchart TD
 
 ---
 
-## 核心特性（v1.0） / Key Features
+## 核心特性（v1.1） / Key Features
 
 ### 1. All-in-One 全能截图、双工具栏与原位标注
-- **高对比零抖动选区**：透明黑色遮罩 + 品牌紫/白双层选区边框，支持窗口自动吸附、固定比例锁定（`1:1` / `4:3` / `16:9` / 自定义）、方向键 `1px / 10px` 微调；拖拽移动选区时背景画面零抖动、零形变。
+- **高对比零抖动选区 & 双击即复制**：透明黑色遮罩 + 品牌紫/白双层选区边框，支持窗口自动吸附、固定比例锁定（`1:1` / `4:3` / `16:9` / 自定义）、方向键 `1px / 10px` 微调；拖拽移动选区时背景画面零抖动、零形变；支持**回车或鼠标双击截图区域直接复制**（并保留选择模式下双击文字标注重新编辑）。
 - **双工具栏协同 & 常用功能自定义排序**：
   - **右侧矢量标注栏**：选择/移动、箭头、矩形、椭圆、画笔、荧光笔、步骤序号、文字（`Aa` 原位中英文输入）、马赛克/模糊、一键智能隐私打码、撤销/重做，完整悬停提示（Tooltip）与单次点击即时响应。
   - **底部高频操作栏**：复制、保存、贴图、OCR、翻译、二维码识别、AI 助手、取色、长截图、延时、固定工作流菜单；在 **设置 → 工具栏** 中可自由勾选与拖拽排序常用功能。
@@ -159,7 +159,7 @@ flowchart TD
 - **开放插件生态（PluginKit v1）**：支持 `executable` / `urlScheme` / `httpWebhook` 三种 Runner 与 Keychain 密钥托管；首个官方开源插件 **[kaelshot-plugin-orca](https://github.com/KaelZhang321/kaelshot-plugin-orca)** 可在应用内一键安装，实现截图或 AI 回答直连 Orca 中的 **Claude / Codex / Antigravity** Agent。
 
 ### 7. 增强长截图、录屏编辑、贴图与像素取色器
-- **ScrollSnap 混合滚动长截图**：融合 Apple Vision 配准与三列粗到细像素重叠校验、向上回滚防重复与懒加载底边刷新补帧，在固定顶栏/复杂网页下精准拼接。
+- **ScrollSnap 混合滚动长截图（免点开始 · 完成即自动复制）**：选定区域后直接开拍，滚动即刻拼接（随时可一键切换自动滚动），回车或点击「完成并复制」立刻写入剪贴板并弹出确认提示；融合 Apple Vision 配准与三列粗到细像素重叠校验、向上回滚防重复与懒加载底边刷新补帧。
 - **录屏与内置视频编辑器**：MP4 / GIF 录制、系统音频 + 麦克风、4 种形态摄像头画中画（PiP）、时间线裁剪、光标平滑、按键可视化与智能缩放导出。
 - **悬浮贴图（Pin） & 11×11 像素取色器**：截图或剪贴板（图片/文本/色值/文件）一键置顶贴图（缩放/透明度/穿透）；取色器支持 `HEX / RGB / HSL / SwiftUI` 实时切换与 `P` 键色卡贴图。
 - **原生体验与多语言**：支持 12 种界面语言实时切换、独立或同步显隐菜单栏小熊猫图标与 Dock 图标、Beautify 渐变圆角阴影美化。

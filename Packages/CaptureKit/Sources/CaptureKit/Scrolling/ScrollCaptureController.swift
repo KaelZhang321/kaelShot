@@ -79,11 +79,20 @@ public final class ScrollCaptureController: @unchecked Sendable {
     }
 
     private let stopState = OSAllocatedUnfairLock(initialState: StopState.running)
+    private let activeMode: OSAllocatedUnfairLock<ScrollMode>
     private var isStopped: Bool {
         stopState.withLock { $0 != .running }
     }
     private var isAbortedByCancel: Bool {
         stopState.withLock { $0 == .cancelled }
+    }
+    public var currentMode: ScrollMode {
+        activeMode.withLock { $0 }
+    }
+
+    /// Switches between manual and auto-scroll live without losing stitched frames.
+    public func setMode(_ mode: ScrollMode) {
+        activeMode.withLock { $0 = mode }
     }
     private var frameCount = 0
 
@@ -109,6 +118,7 @@ public final class ScrollCaptureController: @unchecked Sendable {
         autoScrollEmitter: (@Sendable (CGPoint, Int32) -> Void)? = nil
     ) {
         self.config = config
+        self.activeMode = OSAllocatedUnfairLock(initialState: config.mode)
         self.offsetEstimator = offsetEstimator
         self.frameProvider = nil
         self.autoScrollEmitter = autoScrollEmitter ?? Self.postAutoScrollEvent
@@ -123,6 +133,7 @@ public final class ScrollCaptureController: @unchecked Sendable {
         autoScrollDelay: Duration
     ) {
         self.config = config
+        self.activeMode = OSAllocatedUnfairLock(initialState: config.mode)
         self.offsetEstimator = offsetEstimator
         self.frameProvider = frameProvider
         self.autoScrollEmitter = autoScrollEmitter
@@ -188,10 +199,12 @@ public final class ScrollCaptureController: @unchecked Sendable {
         while !isStopped {
             if stitcher.totalHeight >= config.maxHeight { break }
 
-            if config.mode == .auto {
+            let mode = currentMode
+            if mode == .auto {
                 autoScrollEmitter(targetScrollPoint, config.autoScrollStepPixels)
                 try? await Task.sleep(for: autoScrollDelay)
             } else {
+                stagnantAutoScrollTicks = 0
                 try? await Task.sleep(for: .milliseconds(150))
             }
             guard !isStopped else { break }
@@ -200,7 +213,7 @@ public final class ScrollCaptureController: @unchecked Sendable {
             let previousHeight = stitcher.totalHeight
             processFrame(shotB, onProgress: onProgress)
 
-            if config.mode == .auto {
+            if currentMode == .auto {
                 if stitcher.totalHeight > previousHeight {
                     stagnantAutoScrollTicks = 0
                 } else {

@@ -18,6 +18,7 @@ final class ScrollCaptureOverlay {
     private var keyEventTapRunLoopSource: CFRunLoopSource?
 
     var onStart: ((ScrollMode) -> Void)?
+    var onToggleAutoScroll: ((ScrollMode) -> Void)?
     var onDone: (() -> Void)?
     var onCancel: (() -> Void)?
 
@@ -92,7 +93,7 @@ final class ScrollCaptureOverlay {
                 self.onCancel?()
                 return nil // consume the event
             case 36, 76: // Return, keypad Enter
-                self.startCaptureFromKeyboard()
+                self.handleReturnKey()
                 return nil
             default:
                 return event
@@ -100,14 +101,19 @@ final class ScrollCaptureOverlay {
         }
 
         if AXIsProcessTrusted() {
-            globalKeyMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
-                guard event.keyCode == 53 else { return } // ESC
-                Task { @MainActor in
-                    self?.onCancel?()
+            installKeyEventTap()
+            if keyEventTap == nil {
+                globalKeyMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                    guard event.keyCode == 53 || event.keyCode == 36 || event.keyCode == 76 else { return }
+                    Task { @MainActor in
+                        if event.keyCode == 53 {
+                            self?.onCancel?()
+                        } else {
+                            self?.handleReturnKey()
+                        }
+                    }
                 }
             }
-
-            installKeyEventTap()
         }
     }
 
@@ -136,7 +142,7 @@ final class ScrollCaptureOverlay {
                     if keyCode == 53 {
                         overlay.onCancel?()
                     } else {
-                        overlay.startCaptureFromKeyboard()
+                        overlay.handleReturnKey()
                     }
                 }
                 return nil
@@ -153,9 +159,12 @@ final class ScrollCaptureOverlay {
         keyEventTapRunLoopSource = source
     }
 
-    private func startCaptureFromKeyboard() {
-        guard !viewModel.isCapturing else { return }
-        onStart?(viewModel.scrollMode)
+    private func handleReturnKey() {
+        if viewModel.isCapturing {
+            onDone?()
+        } else {
+            onStart?(viewModel.scrollMode)
+        }
     }
 
     func setScrollMode(_ mode: ScrollMode) {
@@ -209,12 +218,23 @@ final class ScrollCaptureOverlay {
         panel.hasShadow = true
         panel.hidesOnDeactivate = false
 
-        let hostingView = NSHostingView(rootView: ScrollCaptureControlsView(
+        let hostingView = ScrollCaptureControlsHostingView(rootView: ScrollCaptureControlsView(
             viewModel: viewModel,
-            onStart: { [weak self] mode in self?.onStart?(mode) },
+            onToggleAutoScroll: { [weak self] mode in self?.onToggleAutoScroll?(mode) },
             onCancel: { [weak self] in self?.onCancel?() },
             onDone: { [weak self] in self?.onDone?() }
-        ))
+        )
+        .environment(\.locale, AppSettings().appLanguage.locale))
+        hostingView.layoutSubtreeIfNeeded()
+        let fitted = hostingView.fittingSize
+        if fitted.width > 40, fitted.height > 20 {
+            let resizedRect = ScrollCaptureOverlayPlacement.controlsFrame(
+                selectionRect: screenRect,
+                visibleFrame: screen.visibleFrame,
+                controlsSize: CGSize(width: ceil(fitted.width), height: ceil(fitted.height))
+            )
+            panel.setFrame(resizedRect, display: false)
+        }
         panel.contentView = hostingView
 
         self.controlsWindow = panel
@@ -273,7 +293,7 @@ final class ScrollCaptureBorderView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
         let rect = bounds.insetBy(dx: 3, dy: 3)
-        ctx.setStrokeColor(NSColor.systemBlue.withAlphaComponent(0.8).cgColor)
+        ctx.setStrokeColor(DesignTokens.selectionBorderNS.withAlphaComponent(0.9).cgColor)
         ctx.setLineWidth(2.5)
         ctx.setLineDash(phase: dashPhase, lengths: [6, 4])
         ctx.stroke(rect)
@@ -288,23 +308,18 @@ final class ScrollCaptureViewModel {
     var previewImage: NSImage?
     var currentHeight: Int = 0
     var frameCount: Int = 0
-    var isCapturing: Bool = false
+    var isCapturing: Bool = true
     var isIncomplete: Bool = false
     var scrollMode: ScrollMode = .manual
 
     var statusText: String {
-        if !isCapturing {
-            return scrollMode == .auto
-                ? String(localized: "Click Start to auto-scroll")
-                : String(localized: "Click Start, then scroll")
-        }
         if isIncomplete {
             return String(localized: "Scroll slower to align")
         }
-        if frameCount == 0 {
+        if frameCount <= 1 {
             return scrollMode == .auto
-                ? String(localized: "Auto-scrolling…")
-                : String(localized: "Scroll slowly to capture")
+                ? String(localized: "Auto-scrolling… · ↩ Done")
+                : String(localized: "Scroll now · ↩ Done")
         }
         if scrollMode == .auto {
             return "Auto · \(currentHeight)px · \(frameCount) frames"
@@ -313,68 +328,52 @@ final class ScrollCaptureViewModel {
     }
 }
 
+private final class ScrollCaptureControlsHostingView<Content: View>: NSHostingView<Content> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
 // MARK: - Controls View
 
 struct ScrollCaptureControlsView: View {
     @Bindable var viewModel: ScrollCaptureViewModel
-    let onStart: (ScrollMode) -> Void
+    let onToggleAutoScroll: (ScrollMode) -> Void
     let onCancel: () -> Void
     let onDone: () -> Void
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
             controlButton(
                 icon: "xmark",
                 label: String(localized: "Cancel"),
-                color: .white.opacity(0.15),
+                color: .white.opacity(0.14),
                 action: onCancel
             )
 
-            if !viewModel.isCapturing {
-                HStack(spacing: 2) {
-                    modeButton(label: String(localized: "Manual"), mode: .manual)
-                    modeButton(label: String(localized: "Auto"), mode: .auto)
+            controlButton(
+                icon: viewModel.scrollMode == .auto ? "pause.fill" : "arrow.down.circle",
+                label: viewModel.scrollMode == .auto
+                    ? String(localized: "Stop Auto")
+                    : String(localized: "Auto Scroll"),
+                color: viewModel.scrollMode == .auto
+                    ? DesignTokens.primary
+                    : .white.opacity(0.14),
+                action: {
+                    let next: ScrollMode = viewModel.scrollMode == .auto ? .manual : .auto
+                    onToggleAutoScroll(next)
                 }
-                .padding(2)
-                .background(.white.opacity(0.10))
-                .clipShape(RoundedRectangle(cornerRadius: 8))
-            }
+            )
 
-            if viewModel.isCapturing {
-                controlButton(
-                    icon: "checkmark",
-                    label: String(localized: "Done"),
-                    color: Color.accentColor,
-                    action: onDone
-                )
-            } else {
-                controlButton(
-                    icon: "play.fill",
-                    label: String(localized: "Start"),
-                    color: Color.green,
-                    action: { onStart(viewModel.scrollMode) }
-                )
-            }
+            controlButton(
+                icon: "checkmark",
+                label: String(localized: "Done & Copy"),
+                color: DesignTokens.success,
+                action: onDone
+            )
         }
         .padding(8)
-        .liquidGlassToolbar(cornerRadius: 18)
+        .fixedSize()
+        .liquidGlassToolbar(cornerRadius: 16)
         .environment(\.colorScheme, .dark)
-    }
-
-    private func modeButton(label: String, mode: ScrollMode) -> some View {
-        let isSelected = viewModel.scrollMode == mode
-        return Button {
-            viewModel.scrollMode = mode
-        } label: {
-            Text(label)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(isSelected ? .white : .secondary)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(isSelected ? Color.accentColor.opacity(0.85) : .clear)
-                .clipShape(RoundedRectangle(cornerRadius: 6))
-        }
-        .buttonStyle(.plain)
     }
 
     private func controlButton(icon: String, label: String, color: Color, action: @escaping () -> Void) -> some View {
@@ -383,14 +382,14 @@ struct ScrollCaptureControlsView: View {
                 Image(systemName: icon)
                     .font(.system(size: 11, weight: .semibold))
                 Text(label)
-                    .font(.system(size: 13, weight: .medium))
+                    .font(.system(size: 12.5, weight: .semibold))
                     .fixedSize()
             }
             .foregroundStyle(.white)
-            .padding(.horizontal, 16)
+            .padding(.horizontal, 14)
             .padding(.vertical, 8)
             .background(color)
-            .clipShape(RoundedRectangle(cornerRadius: 8))
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
         .buttonStyle(.plain)
     }

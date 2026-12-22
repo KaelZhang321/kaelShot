@@ -7,7 +7,7 @@ DERIVED_DIR="$ROOT_DIR/build/DerivedData"
 SCHEME_NAME="kaelShot"
 APP_NAME="Kael Shot"
 ARCHIVE_NAME="Kael-Shot"
-VERSION="${KAELSHOT_VERSION:-1.0.0}"
+VERSION="${KAELSHOT_VERSION:-1.1.0}"
 ARCH="arm64"
 ENTITLEMENTS="$ROOT_DIR/App/Entitlements/kaelShot.entitlements"
 

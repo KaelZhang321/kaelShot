@@ -19,6 +19,7 @@ struct QuickAccessView: View {
     let targetLanguageDisplay: String?  // e.g. "Simplified Chinese"
     let shareCoordinator: ShareCoordinator?
     let autoUpload: Bool
+    var wasAutoCopied: Bool = false
     var enabledPlugins: [InstalledPlugin] = []
     var enabledWorkflows: [CaptureWorkflow] = []
     /// Called with the public URL string when a cloud upload succeeds.
@@ -248,7 +249,7 @@ struct QuickAccessView: View {
     private var captionRow: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             Label {
-                Text("Captured")
+                Text(wasAutoCopied ? String(localized: "Copied") : String(localized: "Captured"))
                     .font(.system(size: 13, weight: .semibold))
             } icon: {
                 Image(systemName: "checkmark.circle.fill")

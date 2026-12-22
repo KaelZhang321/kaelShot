@@ -16,6 +16,8 @@ final class CaptureAllInOneAnnotationOverlay {
     /// Fired whenever the user switches annotation tools (e.g. to/from Select)
     /// so the selection overlay can update cursor & body-move pass-through immediately.
     var onToolChanged: (() -> Void)?
+    /// Fired when the user double-clicks the annotation canvas to confirm/copy.
+    var onDoubleClickConfirm: (() -> Void)?
 
     init(screen: NSScreen) {
         self.screen = screen
@@ -83,6 +85,9 @@ final class CaptureAllInOneAnnotationOverlay {
         session.onToolChanged = { [weak self] in
             self?.onToolChanged?()
         }
+        session.onDoubleClickConfirm = { [weak self] in
+            self?.onDoubleClickConfirm?()
+        }
         session.onRequestToolbarLayout = { [weak self] in
             DispatchQueue.main.async {
                 guard let self, let rect = self.currentSelectionRect else { return }
@@ -114,6 +119,9 @@ final class CaptureAllInOneAnnotationOverlay {
             }
             newSession.onToolChanged = { [weak self] in
                 self?.onToolChanged?()
+            }
+            newSession.onDoubleClickConfirm = { [weak self] in
+                self?.onDoubleClickConfirm?()
             }
             newSession.onRequestToolbarLayout = { [weak self] in
                 DispatchQueue.main.async {
@@ -458,6 +466,7 @@ final class AllInOneAnnotationSession: ObservableObject {
     var onRequestToolbarFocus: (() -> Void)?
     var onRequestToolbarLayout: (() -> Void)?
     var onToolChanged: (() -> Void)?
+    var onDoubleClickConfirm: (() -> Void)?
 
     private var savedLineWidth: Double {
         get { UserDefaults.standard.object(forKey: "annotationShapeWidth") as? Double ?? 3 }
@@ -780,6 +789,9 @@ private struct AllInOneAnnotationCanvasView: View {
             onTextEditingEnded: {
                 session.isEditingText = false
                 session.persistWidth(session.textFontSize, for: .text)
+            },
+            onDoubleClickConfirm: {
+                session.onDoubleClickConfirm?()
             }
         )
         .background(Color.clear)

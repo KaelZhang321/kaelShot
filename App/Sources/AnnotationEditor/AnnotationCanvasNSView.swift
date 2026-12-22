@@ -147,6 +147,9 @@ final class AnnotationCanvasNSView: NSView {
     var onTextEditingStarted: ((CGFloat, Bool, Bool, Bool) -> Void)?
     /// Fired on commit / cancel.
     var onTextEditingEnded: (() -> Void)?
+    /// Fired when the user double-clicks the canvas with a non-text/non-counter
+    /// tool (and not over a TextObject in Select mode) to confirm/copy the capture.
+    var onDoubleClickConfirm: (() -> Void)?
     /// Fired for each trackpad pinch step. Passes the per-event magnification
     /// delta and the focal location in this view's (flipped, top-left) coords.
     /// Optional: when nil, `magnify(with:)` forwards to `super` so consumers that
@@ -1022,6 +1025,18 @@ final class AnnotationCanvasNSView: NSView {
             return
         }
 
+        if event.clickCount == 2,
+           event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty,
+           let onDoubleClickConfirm,
+           allowsDoubleClickConfirm(at: point, in: doc) {
+            isDragging = false
+            dragStart = nil
+            dragCurrent = nil
+            needsDisplay = true
+            onDoubleClickConfirm()
+            return
+        }
+
         if currentTool == .select {
             // Double-click a TextObject → enter inline edit mode.
             if event.clickCount == 2, let obj = doc.objectAt(point: point),
@@ -1073,6 +1088,20 @@ final class AnnotationCanvasNSView: NSView {
         }
 
         needsDisplay = true
+    }
+
+    private func allowsDoubleClickConfirm(at point: CGPoint, in doc: AnnotationDocument) -> Bool {
+        switch currentTool {
+        case .select:
+            // Preserve double-click on a TextObject to enter inline text editing.
+            return !(doc.objectAt(point: point) is TextObject)
+        case .arrow, .line, .rectangle, .ellipse, .spotlight, .freehand, .highlighter:
+            return true
+        case .pixelate:
+            return redactionShape != .brush
+        case .text, .counter:
+            return false
+        }
     }
 
     override func mouseDragged(with event: NSEvent) {

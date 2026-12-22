@@ -24,6 +24,7 @@ final class CaptureAllInOneToolbarWindow {
     private var activePreset: CapturePreset
     private let frozenImage: CGImage?
     private var lastLiveAnnotationUpdateTime: TimeInterval = 0
+    private var isPerformingCopyAction = false
 
     let screen: NSScreen
 
@@ -93,6 +94,7 @@ final class CaptureAllInOneToolbarWindow {
     }
 
     func close() {
+        isPerformingCopyAction = false
         FloatingTooltipController.shared.hide()
         removeKeyboardMonitor()
         annotationOverlay?.close()
@@ -154,6 +156,9 @@ final class CaptureAllInOneToolbarWindow {
         }
         overlayView.onCancel = { [weak self] in
             self?.onCancel?()
+        }
+        overlayView.onDoubleClickCopy = { [weak self] in
+            self?.performCopyAction()
         }
         panel.contentView = overlayView
 
@@ -417,6 +422,9 @@ final class CaptureAllInOneToolbarWindow {
         overlay.onToolChanged = { [weak self] in
             self?.handleAnnotationToolChanged()
         }
+        overlay.onDoubleClickConfirm = { [weak self] in
+            self?.performCopyAction()
+        }
         annotationOverlay = overlay
         overlay.show(
             sourceImage: sourceImage,
@@ -432,6 +440,9 @@ final class CaptureAllInOneToolbarWindow {
             let overlay = CaptureAllInOneAnnotationOverlay(screen: screen)
             overlay.onToolChanged = { [weak self] in
                 self?.handleAnnotationToolChanged()
+            }
+            overlay.onDoubleClickConfirm = { [weak self] in
+                self?.performCopyAction()
             }
             annotationOverlay = overlay
             overlay.show(
@@ -501,6 +512,8 @@ final class CaptureAllInOneToolbarWindow {
     }
 
     private func performCopyAction() {
+        guard !isPerformingCopyAction else { return }
+        isPerformingCopyAction = true
         if let annotationOverlay {
             annotationOverlay.renderImage(afterCommit: { [weak self] rendered in
                 guard let self else { return }
@@ -1152,6 +1165,7 @@ private struct CaptureAllInOneToolbarView: View {
 final class AllInOneSelectionOverlayView: NSView {
     var onSelectionPreviewChanged: ((CGRect) -> Void)?
     var onSelectionChanged: ((CGRect) -> Void)?
+    var onDoubleClickCopy: (() -> Void)?
     var onCancel: (() -> Void)?
     var passesThroughSelectionBody = false {
         didSet { window?.invalidateCursorRects(for: self) }
@@ -1354,8 +1368,17 @@ final class AllInOneSelectionOverlayView: NSView {
         squareLock = event.modifierFlags.contains(.shift)
         centerLockKeyHeld = isCenterLockKeyPressed(alongside: event)
 
+        let isPlainDoubleClick = event.clickCount == 2
+            && !isSpaceHeld
+            && event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty
+
         if let fixedSize = activePreset.fixedPixelSize {
             if hitTarget(at: point) != nil {
+                if isPlainDoubleClick, let onDoubleClickCopy {
+                    dragOperation = .none
+                    onDoubleClickCopy()
+                    return
+                }
                 dragOperation = .move(startRect: selectionRect, startPoint: point)
                 NSCursor.closedHand.set()
                 return
@@ -1378,6 +1401,11 @@ final class AllInOneSelectionOverlayView: NSView {
             dragOperation = .resize(handle: handle, startRect: selectionRect)
             cursor(for: .resize(handle), at: point).set()
         case .move:
+            if isPlainDoubleClick, let onDoubleClickCopy {
+                dragOperation = .none
+                onDoubleClickCopy()
+                return
+            }
             dragOperation = .move(startRect: selectionRect, startPoint: point)
             NSCursor.closedHand.set()
         case nil:

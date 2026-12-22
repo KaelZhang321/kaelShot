@@ -33,6 +33,8 @@ struct AnnotationCanvasView: NSViewRepresentable {
     var onTextEditingStarted: ((CGFloat, Bool, Bool, Bool) -> Void)?
     /// Called when the inline text editor commits / dismisses.
     var onTextEditingEnded: (() -> Void)?
+    /// Optional: called when double-clicking the canvas to confirm/copy capture.
+    var onDoubleClickConfirm: (() -> Void)? = nil
     /// Called for each trackpad pinch step. Passes the per-event magnification
     /// delta and the focal location in canvas (flipped, top-left) coordinates.
     /// Optional — canvases that don't support gesture zoom simply leave it nil.
@@ -77,6 +79,7 @@ struct AnnotationCanvasView: NSViewRepresentable {
             onTextEditingStarted?(fontSize, hasFill, hasOutline, hasStroke)
         }
         view.onTextEditingEnded = { onTextEditingEnded?() }
+        view.onDoubleClickConfirm = onDoubleClickConfirm
         // Pass the optional through directly: a nil here must stay nil so the
         // NSView forwards pinch to an enclosing scroll view (main editor) instead
         // of swallowing it in a no-op wrapper.
@@ -115,6 +118,7 @@ struct AnnotationCanvasView: NSViewRepresentable {
             onTextEditingStarted?(fontSize, hasFill, hasOutline, hasStroke)
         }
         nsView.onTextEditingEnded = { onTextEditingEnded?() }
+        nsView.onDoubleClickConfirm = onDoubleClickConfirm
         nsView.onMagnify = onMagnify
         nsView.onScroll = onScroll
         nsView.squareCenterLockShortcut = AppSettings().squareCenterLockShortcut

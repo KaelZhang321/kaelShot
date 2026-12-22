@@ -499,6 +499,7 @@ final class CaptureCoordinator {
         guard !isCaptureSelectionActive else { return }
         guard ensureScreenRecordingAccess() else { return }
         isSelectionFlowStarting = true
+        pendingAction = .default
         rememberSourceApplication()
         // Freeze first (preserves open dropdowns), then select area on the
         // frozen backdrop. After selection, dismiss the freeze layer and run
@@ -1551,6 +1552,10 @@ final class CaptureCoordinator {
             self?.beginScrollingCaptureLoop(mode: mode)
         }
 
+        overlay.onToggleAutoScroll = { [weak self] mode in
+            self?.toggleScrollingCaptureMode(mode)
+        }
+
         overlay.onDone = { [weak self] in
             self?.finishScrollingCapture()
         }
@@ -1560,6 +1565,48 @@ final class CaptureCoordinator {
         }
 
         overlay.show(selectionRect: clampedSelection, screen: screen)
+        // Start capturing immediately — no extra "Start" click required.
+        beginScrollingCaptureLoop(mode: .manual)
+    }
+
+    private func toggleScrollingCaptureMode(_ mode: ScrollMode) {
+        guard let controller = scrollCaptureController else {
+            beginScrollingCaptureLoop(mode: mode)
+            return
+        }
+
+        if mode == .auto {
+            if !AXIsProcessTrusted() {
+                let options = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
+                _ = AXIsProcessTrustedWithOptions(options)
+                scrollCaptureOverlay?.setScrollMode(.manual)
+                showToast(
+                    String(localized: "Allow Accessibility for Auto-Scroll (using Manual mode)"),
+                    icon: "lock.fill",
+                    iconColor: .systemYellow
+                )
+                return
+            }
+
+            let displayBounds = CGDisplayBounds(scrollCaptureDisplayID)
+            let scrollPoint = CGPoint(
+                x: displayBounds.origin.x + scrollCaptureRect.midX,
+                y: displayBounds.origin.y + scrollCaptureRect.midY
+            )
+            let globalCaptureRect = CGRect(
+                x: displayBounds.origin.x + scrollCaptureRect.origin.x,
+                y: displayBounds.origin.y + scrollCaptureRect.origin.y,
+                width: scrollCaptureRect.width,
+                height: scrollCaptureRect.height
+            )
+            if let currentLoc = CGEvent(source: nil)?.location,
+               !globalCaptureRect.contains(currentLoc) {
+                CGWarpMouseCursorPosition(scrollPoint)
+            }
+        }
+
+        controller.setMode(mode)
+        scrollCaptureOverlay?.setScrollMode(mode)
     }
 
     /// Called when user clicks Start — begins the capture loop.
@@ -1635,6 +1682,7 @@ final class CaptureCoordinator {
                             captureRect: captureRect,
                             displayID: displayID
                         )
+                        self?.pendingAction = .default
                         self?.handleCaptureResult(result)
                     }
                 }
@@ -1921,11 +1969,28 @@ final class CaptureCoordinator {
         case .default:
             let shouldAutoUpload = settings.cloudShareAutoUploadEnabled && shareCoordinator != nil
             let savedFileURL = applyDefaultPostCaptureActions(outputResult, entryID: entryID)
+            var didAutoCopy = settings.screenshotAutoCopy
+            if result.mode == .scrolling, !didAutoCopy {
+                didAutoCopy = copyScreenshotToClipboard(
+                    outputResult,
+                    entryID: entryID,
+                    preferredFileURL: savedFileURL
+                )
+            }
+            if result.mode == .scrolling, didAutoCopy {
+                showToast(
+                    String(localized: "Copied to clipboard"),
+                    icon: "checkmark.circle.fill",
+                    iconColor: .systemGreen,
+                    screen: screenFor(result: result)
+                )
+            }
             if settings.screenshotShowPreview {
                 showQuickAccess(
                     for: outputResult,
                     entryID: entryID,
                     autoUpload: shouldAutoUpload,
+                    wasAutoCopied: didAutoCopy,
                     preferredFileURL: savedFileURL,
                     animationSourceFrame: quickAccessAnimationSourceFrame(for: outputResult)
                 )
@@ -1992,6 +2057,7 @@ final class CaptureCoordinator {
         for result: CaptureResult,
         entryID: UUID,
         autoUpload: Bool,
+        wasAutoCopied: Bool = false,
         preferredFileURL: URL? = nil,
         pasteboard: NSPasteboard = .general,
         animationSourceFrame: NSRect? = nil
@@ -2005,6 +2071,7 @@ final class CaptureCoordinator {
             screen: captureScreen,
             shareCoordinator: shareCoordinator,
             autoUpload: autoUpload,
+            wasAutoCopied: wasAutoCopied,
             enabledPlugins: enabledPlugins,
             enabledWorkflows: enabledWorkflows
         )
